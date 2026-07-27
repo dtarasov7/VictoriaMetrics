@@ -1,0 +1,17 @@
+# {{ ansible_managed }}
+global:
+  scrape_interval: {{ victoriametrics_cluster_vmagent_scrape_interval }}
+
+scrape_configs:
+  - job_name: "victoriametrics/{{ inventory_hostname }}"
+    static_configs:
+      - targets:
+          - "127.0.0.1:{{ victoriametrics_cluster_vmstorage_http_port }}"
+          - "127.0.0.1:{{ victoriametrics_cluster_vminsert_http_port }}"
+          - "127.0.0.1:{{ victoriametrics_cluster_vmselect_http_port }}"
+          - "127.0.0.1:{{ victoriametrics_cluster_vmauth_http_port }}"
+          - "127.0.0.1:{{ victoriametrics_cluster_vmagent_http_port }}"
+        labels:
+          cluster: "{{ victoriametrics_cluster_group }}"
+          node: "{{ inventory_hostname }}"
+

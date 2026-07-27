@@ -1,0 +1,16 @@
+---
+- name: user.yml - Create the VictoriaMetrics system group
+  ansible.builtin.group:
+    name: "{{ victoriametrics_cluster_group_name }}"
+    system: true
+    state: present
+
+- name: user.yml - Create the VictoriaMetrics system user
+  ansible.builtin.user:
+    name: "{{ victoriametrics_cluster_user }}"
+    group: "{{ victoriametrics_cluster_group_name }}"
+    system: true
+    create_home: false
+    shell: "/sbin/nologin"
+    state: present
+

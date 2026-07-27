@@ -1,0 +1,107 @@
+---
+- name: Verify the three-node VictoriaMetrics cluster
+  hosts: victoriametrics_cluster
+  gather_facts: false
+  vars:
+    victoriametrics_cluster_password_grafana: "molecule-grafana-read"
+    victoriametrics_cluster_password_prometheus: "molecule-prometheus-write"
+  tasks:
+    - name: verify.yml - Read service states
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - is-active
+          - "{{ item }}"
+      loop:
+        - vmagent
+        - vmstorage
+        - vmselect
+        - vminsert
+        - vmauth
+      changed_when: false
+      register: victoriametrics_verify_service_states
+
+    - name: verify.yml - Assert all services are active
+      ansible.builtin.assert:
+        that:
+          - item.stdout == 'active'
+      loop: "{{ victoriametrics_verify_service_states.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: verify.yml - Write a sample through vmauth and vminsert
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:8427/api/v1/import/prometheus"
+        method: POST
+        user: prometheus
+        password: "{{ victoriametrics_cluster_password_prometheus }}"
+        force_basic_auth: true
+        body_format: raw
+        body: "molecule_metric{source=\"molecule\"} 42\n"
+        headers:
+          Content-Type: text/plain
+        status_code: 204
+      run_once: true
+      no_log: true
+
+    - name: verify.yml - Read the sample through vmauth and vmselect
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:8427/api/v1/query?query=molecule_metric"
+        user: grafana
+        password: "{{ victoriametrics_cluster_password_grafana }}"
+        force_basic_auth: true
+        return_content: true
+        status_code: 200
+      register: victoriametrics_verify_query
+      until:
+        - victoriametrics_verify_query.json.status == 'success'
+        - victoriametrics_verify_query.json.data.result | length > 0
+      retries: 12
+      delay: 5
+      run_once: true
+      no_log: true
+
+    - name: verify.yml - Assert the sample value
+      ansible.builtin.assert:
+        that:
+          - victoriametrics_verify_query.json.data.result[0].value[1] == '42'
+      run_once: true
+
+    - name: verify.yml - Stop one storage and select node
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: stopped
+      loop:
+        - vmstorage
+        - vmselect
+      delegate_to: vm-node-3
+      run_once: true
+
+    - name: verify.yml - Query data after one backend node fails
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:8427/api/v1/query?query=molecule_metric"
+        user: grafana
+        password: "{{ victoriametrics_cluster_password_grafana }}"
+        force_basic_auth: true
+        return_content: true
+        status_code: 200
+      register: victoriametrics_verify_degraded_query
+      until:
+        - victoriametrics_verify_degraded_query.json.status == 'success'
+        - victoriametrics_verify_degraded_query.json.data.result | length > 0
+      retries: 12
+      delay: 5
+      delegate_to: vm-node-1
+      run_once: true
+      no_log: true
+
+    - name: verify.yml - Restore the stopped backend node
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: started
+      loop:
+        - vmstorage
+        - vmselect
+      delegate_to: vm-node-3
+      run_once: true
+

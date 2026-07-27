@@ -1,0 +1,11 @@
+---
+- name: Converge the three-node VictoriaMetrics cluster
+  hosts: victoriametrics_cluster
+  gather_facts: true
+  vars:
+    victoriametrics_cluster_manage_package: false
+    victoriametrics_cluster_password_grafana: "molecule-grafana-read"
+    victoriametrics_cluster_password_prometheus: "molecule-prometheus-write"
+  roles:
+    - role: victoriametrics_cluster
+

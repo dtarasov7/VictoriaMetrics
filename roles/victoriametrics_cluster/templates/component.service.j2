@@ -1,0 +1,32 @@
+[Unit]
+Description=VictoriaMetrics {{ item }}
+Documentation=https://docs.victoriametrics.com/
+Wants=network-online.target
+After=network-online.target
+{% if item in ['vminsert', 'vmselect'] %}
+After=vmstorage.service
+{% elif item in ['vmauth', 'vmagent'] %}
+After=vminsert.service vmselect.service
+{% endif %}
+
+[Service]
+Type=simple
+User={{ victoriametrics_cluster_user }}
+Group={{ victoriametrics_cluster_group_name }}
+EnvironmentFile={{ victoriametrics_cluster_config_dir }}/{{ item }}.env
+ExecStart={{ lookup('vars', 'victoriametrics_cluster_' + item + '_binary') }} $VICTORIAMETRICS_ARGS
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+LimitNOFILE=1048576
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths={{ victoriametrics_cluster_data_dir }} {{ victoriametrics_cluster_log_dir }}
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+

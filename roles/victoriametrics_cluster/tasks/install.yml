@@ -1,0 +1,73 @@
+---
+- name: install.yml - Install prerequisite packages
+  ansible.builtin.package:
+    name: "{{ victoriametrics_cluster_prerequisite_packages }}"
+    state: present
+  when: victoriametrics_cluster_manage_package | bool
+
+- name: install.yml - Install VictoriaMetrics RedOS packages
+  ansible.builtin.package:
+    name: >-
+      {{ victoriametrics_cluster_packages | map('regex_replace', '$',
+         ('-' + victoriametrics_cluster_package_version) if victoriametrics_cluster_package_version | length > 0 else '') | list }}
+    state: present
+  when: victoriametrics_cluster_manage_package | bool
+
+- name: install.yml - Read existing package version locks
+  ansible.builtin.command:
+    argv:
+      - yum
+      - versionlock
+      - list
+  register: victoriametrics_cluster_versionlock_list
+  changed_when: false
+  when:
+    - victoriametrics_cluster_manage_package | bool
+    - victoriametrics_cluster_versionlock_enabled | bool
+
+- name: install.yml - Lock VictoriaMetrics package versions
+  ansible.builtin.command:
+    argv:
+      - yum
+      - versionlock
+      - add
+      - "{{ item }}"
+  loop: "{{ victoriametrics_cluster_packages }}"
+  when:
+    - victoriametrics_cluster_manage_package | bool
+    - victoriametrics_cluster_versionlock_enabled | bool
+    - item not in victoriametrics_cluster_versionlock_list.stdout
+
+- name: install.yml - Create managed directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ victoriametrics_cluster_user }}"
+    group: "{{ victoriametrics_cluster_group_name }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: "{{ victoriametrics_cluster_config_dir }}", mode: "0750"}
+    - {path: "{{ victoriametrics_cluster_data_dir }}", mode: "0750"}
+    - {path: "{{ victoriametrics_cluster_data_dir }}/vmstorage", mode: "0750"}
+    - {path: "{{ victoriametrics_cluster_data_dir }}/vmselect", mode: "0750"}
+    - {path: "{{ victoriametrics_cluster_data_dir }}/vmagent", mode: "0750"}
+    - {path: "{{ victoriametrics_cluster_log_dir }}", mode: "0750"}
+    - {path: "{{ victoriametrics_cluster_log_archive_dir }}", mode: "0750"}
+
+- name: install.yml - Check installed component binaries
+  ansible.builtin.stat:
+    path: "{{ lookup('vars', 'victoriametrics_cluster_' + item + '_binary') }}"
+  loop: "{{ victoriametrics_cluster_components }}"
+  register: victoriametrics_cluster_binary_stats
+
+- name: install.yml - Validate installed component binaries
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.isreg
+      - item.stat.executable
+    fail_msg: "Required binary for {{ item.item }} is missing or not executable."
+  loop: "{{ victoriametrics_cluster_binary_stats.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+

@@ -1,0 +1,49 @@
+---
+- name: pre-req.yml - Validate the operating system
+  ansible.builtin.assert:
+    that:
+      - ansible_distribution in victoriametrics_cluster_supported_distributions or ansible_os_family == 'RedHat'
+      - ansible_distribution_major_version | int >= victoriametrics_cluster_minimum_os_major_version | int
+    fail_msg: >-
+      This role supports RedOS 7 and compatible EL7+ systems; detected
+      {{ ansible_distribution }} {{ ansible_distribution_version }}.
+
+- name: pre-req.yml - Validate the three-node inventory group
+  ansible.builtin.assert:
+    that:
+      - victoriametrics_cluster_group in groups
+      - groups[victoriametrics_cluster_group] | length == victoriametrics_cluster_required_nodes | int
+      - inventory_hostname in groups[victoriametrics_cluster_group]
+      - victoriametrics_cluster_replication_factor | int >= 1
+      - groups[victoriametrics_cluster_group] | length >= (2 * (victoriametrics_cluster_replication_factor | int) - 1)
+    fail_msg: >-
+      Inventory group {{ victoriametrics_cluster_group }} must contain exactly
+      {{ victoriametrics_cluster_required_nodes }} nodes and at least 2*N-1 nodes for replication factor N.
+
+- name: pre-req.yml - Refuse placeholder vmauth passwords
+  ansible.builtin.assert:
+    that:
+      - victoriametrics_cluster_password_grafana | length >= 12
+      - victoriametrics_cluster_password_prometheus | length >= 12
+      - victoriametrics_cluster_password_grafana != 'CHANGE_ME'
+      - victoriametrics_cluster_password_prometheus != 'CHANGE_ME'
+      - victoriametrics_cluster_password_grafana != victoriametrics_cluster_password_prometheus
+    fail_msg: >-
+      Set distinct passwords of at least 12 characters for Grafana and Prometheus.
+  no_log: "{{ victoriametrics_cluster_no_log }}"
+
+- name: pre-req.yml - Validate certificate contents
+  ansible.builtin.assert:
+    that:
+      - item.content | trim | length > 0
+    fail_msg: "Certificate {{ item.name }} is empty or unavailable."
+    quiet: true
+  loop: "{{ victoriametrics_cluster_certificates }}"
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: "{{ victoriametrics_cluster_no_log }}"
+  when: victoriametrics_cluster_https | bool
+  tags:
+    - ssl
+    - certs
+

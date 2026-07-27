@@ -1,0 +1,13 @@
+{{ victoriametrics_cluster_log_dir }}/*.log {
+    daily
+    rotate 7
+    maxsize 1G
+    missingok
+    notifempty
+    compress
+    compresscmd /usr/bin/xz
+    compressext .xz
+    olddir {{ victoriametrics_cluster_log_archive_dir }}
+    copytruncate
+}
+

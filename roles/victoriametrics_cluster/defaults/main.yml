@@ -1,0 +1,128 @@
+---
+# Cluster topology
+victoriametrics_cluster_group: "victoriametrics_cluster"
+victoriametrics_cluster_required_nodes: 3
+victoriametrics_cluster_replication_factor: 2
+victoriametrics_cluster_account_id: "0"
+victoriametrics_cluster_bind_address: "0.0.0.0"
+victoriametrics_cluster_supported_distributions:
+  - "RED"
+  - "RedOS"
+  - "RED OS"
+  - "RedHat"
+  - "CentOS"
+  - "Rocky"
+  - "AlmaLinux"
+victoriametrics_cluster_minimum_os_major_version: 7
+
+# Package installation. Override the package name/version for the RedOS 7 repo.
+victoriametrics_cluster_manage_package: true
+victoriametrics_cluster_packages:
+  - "victoria-metrics-cluster"
+victoriametrics_cluster_package_version: ""
+victoriametrics_cluster_versionlock_enabled: true
+victoriametrics_cluster_versionlock_package: "yum-plugin-versionlock"
+victoriametrics_cluster_prerequisite_packages:
+  - "ca-certificates"
+  - "xz"
+  - "{{ victoriametrics_cluster_versionlock_package }}"
+
+# Service account and paths
+victoriametrics_cluster_user: "victoriametrics"
+victoriametrics_cluster_group_name: "victoriametrics"
+victoriametrics_cluster_config_dir: "/etc/victoriametrics"
+victoriametrics_cluster_data_dir: "/var/lib/victoriametrics"
+victoriametrics_cluster_log_dir: "/var/log/victoriametrics"
+victoriametrics_cluster_log_archive_dir: "{{ victoriametrics_cluster_log_dir }}/archive"
+victoriametrics_cluster_ssl_dir: "{{ victoriametrics_cluster_config_dir }}/ssl"
+victoriametrics_cluster_systemd_dir: "/etc/systemd/system"
+victoriametrics_cluster_logrotate_file: "/etc/logrotate.d/victoriametrics-cluster"
+
+# Binary paths from the RedOS package
+victoriametrics_cluster_vmagent_binary: "/usr/bin/vmagent"
+victoriametrics_cluster_vmstorage_binary: "/usr/bin/vmstorage"
+victoriametrics_cluster_vmselect_binary: "/usr/bin/vmselect"
+victoriametrics_cluster_vminsert_binary: "/usr/bin/vminsert"
+victoriametrics_cluster_vmauth_binary: "/usr/bin/vmauth"
+victoriametrics_cluster_components:
+  - "vmstorage"
+  - "vminsert"
+  - "vmselect"
+  - "vmauth"
+  - "vmagent"
+
+# Ports
+victoriametrics_cluster_vmstorage_http_port: 8482
+victoriametrics_cluster_vmstorage_vminsert_port: 8400
+victoriametrics_cluster_vmstorage_vmselect_port: 8401
+victoriametrics_cluster_vminsert_http_port: 8480
+victoriametrics_cluster_vmselect_http_port: 8481
+victoriametrics_cluster_vmauth_http_port: 8427
+victoriametrics_cluster_vmagent_http_port: 8429
+
+# Component settings
+victoriametrics_cluster_retention_period: "12"
+victoriametrics_cluster_dedup_min_scrape_interval: "1ms"
+victoriametrics_cluster_vmstorage_extra_args: []
+victoriametrics_cluster_vminsert_extra_args: []
+victoriametrics_cluster_vmselect_extra_args: []
+victoriametrics_cluster_vmauth_extra_args: []
+victoriametrics_cluster_vmagent_extra_args: []
+victoriametrics_cluster_vmagent_scrape_interval: "15s"
+victoriametrics_cluster_vmagent_remote_write_url: >-
+  {{ 'https://' + inventory_hostname if victoriametrics_cluster_https else 'http://127.0.0.1' }}:{{ victoriametrics_cluster_vmauth_http_port }}/api/v1/write
+victoriametrics_cluster_vmagent_remote_write_tls_server_name: "{{ inventory_hostname }}"
+
+# vmauth accounts. Store production values in Ansible Vault, inventory, or HashiCorp Vault.
+victoriametrics_cluster_vmauth_grafana_username: "grafana"
+victoriametrics_cluster_vmauth_prometheus_username: "prometheus"
+victoriametrics_cluster_password_grafana: "CHANGE_ME"
+victoriametrics_cluster_password_prometheus: "CHANGE_ME"
+victoriametrics_cluster_hashi_vault_path_password: >-
+  secret=opensource-{{ project_name | default('victoriametrics') }}/data/{{ host_land | default('production') }}/victoriametrics_cluster
+# HashiCorp Vault examples:
+# victoriametrics_cluster_password_grafana: >-
+#   {{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_password + ':grafana') }}
+# victoriametrics_cluster_password_prometheus: >-
+#   {{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_password + ':prometheus') }}
+victoriametrics_cluster_no_log: true
+
+# Optional TLS termination on vmauth. Empty Vault path selects local controller files.
+victoriametrics_cluster_https: false
+victoriametrics_cluster_hashi_vault_path: ""
+# victoriametrics_cluster_hashi_vault_path: >-
+#   secret=opensource-{{ project_name }}/data/cert/{{ inventory_hostname_short | lower }}:
+# victoriametrics_cluster_hashi_vault_path_root: "secret=opensource-{{ project_name }}/data/cert/root:"
+victoriametrics_cluster_hashi_vault_path_root: ""
+victoriametrics_cluster_hashi_vault_path_certificates: "{{ victoriametrics_cluster_hashi_vault_path }}"
+victoriametrics_cluster_certfile: "{{ inventory_hostname_short | lower }}.cer"
+victoriametrics_cluster_cerkeyfile: "{{ inventory_hostname_short | lower }}.key"
+victoriametrics_cluster_cacertfile: "root.cer"
+victoriametrics_cluster_local_certs_path: "./certs/"
+victoriametrics_cluster_certificate_items:
+  - name: "{{ victoriametrics_cluster_cacertfile | basename }}"
+    content: >-
+      {% if not victoriametrics_cluster_https %}
+      {% elif victoriametrics_cluster_hashi_vault_path_certificates | length > 0 %}
+      {{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_root + (victoriametrics_cluster_cacertfile | basename)) }}
+      {% else %}
+      {{ lookup('file', victoriametrics_cluster_local_certs_path + victoriametrics_cluster_cacertfile, errors='ignore') }}
+      {% endif %}
+  - name: "{{ victoriametrics_cluster_certfile | basename }}"
+    content: >-
+      {% if not victoriametrics_cluster_https %}
+      {% elif victoriametrics_cluster_hashi_vault_path_certificates | length > 0 %}
+      {{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_certificates + (victoriametrics_cluster_certfile | basename)) }}
+      {% else %}
+      {{ lookup('file', victoriametrics_cluster_local_certs_path + victoriametrics_cluster_certfile, errors='ignore') }}
+      {% endif %}
+  - name: "{{ victoriametrics_cluster_cerkeyfile | basename }}"
+    content: >-
+      {% if not victoriametrics_cluster_https %}
+      {% elif victoriametrics_cluster_hashi_vault_path_certificates | length > 0 %}
+      {{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_certificates + (victoriametrics_cluster_cerkeyfile | basename)) }}
+      {% else %}
+      {{ lookup('file', victoriametrics_cluster_local_certs_path + victoriametrics_cluster_cerkeyfile, errors='ignore') }}
+      {% endif %}
+victoriametrics_cluster_certificates: >-
+  {{ victoriametrics_cluster_certificate_items if victoriametrics_cluster_https else [] }}

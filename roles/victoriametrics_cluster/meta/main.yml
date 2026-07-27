@@ -1,0 +1,13 @@
+---
+galaxy_info:
+  namespace: victoriametrics
+  role_name: victoriametrics_cluster
+  author: VictoriaMetrics automation team
+  description: Deploy a three-node VictoriaMetrics cluster on RedOS 7
+  license: MIT
+  min_ansible_version: "2.14"
+  platforms:
+    - name: EL
+      versions:
+        - "7"
+dependencies: []

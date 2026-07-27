@@ -1,0 +1,62 @@
+---
+- name: clean.yml - Stop and disable VictoriaMetrics services
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+  loop: "{{ victoriametrics_cluster_components }}"
+  failed_when: false
+
+- name: clean.yml - Remove VictoriaMetrics systemd units
+  ansible.builtin.file:
+    path: "{{ victoriametrics_cluster_systemd_dir }}/{{ item }}.service"
+    state: absent
+  loop: "{{ victoriametrics_cluster_components }}"
+  notify: victoriametrics_cluster daemon reload
+
+- name: clean.yml - Remove managed configuration, data, and logs
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ victoriametrics_cluster_config_dir }}"
+    - "{{ victoriametrics_cluster_data_dir }}"
+    - "{{ victoriametrics_cluster_log_dir }}"
+    - "{{ victoriametrics_cluster_logrotate_file }}"
+
+- name: clean.yml - Remove VictoriaMetrics package version locks
+  ansible.builtin.command:
+    argv:
+      - yum
+      - versionlock
+      - delete
+      - "{{ item }}"
+  loop: "{{ victoriametrics_cluster_packages }}"
+  changed_when: true
+  failed_when: false
+  when:
+    - victoriametrics_cluster_manage_package | bool
+    - victoriametrics_cluster_versionlock_enabled | bool
+
+- name: clean.yml - Remove VictoriaMetrics packages
+  ansible.builtin.package:
+    name: "{{ victoriametrics_cluster_packages }}"
+    state: absent
+  when: victoriametrics_cluster_manage_package | bool
+
+- name: clean.yml - Remove the VictoriaMetrics system user
+  ansible.builtin.user:
+    name: "{{ victoriametrics_cluster_user }}"
+    state: absent
+
+- name: clean.yml - Remove the VictoriaMetrics system group
+  ansible.builtin.group:
+    name: "{{ victoriametrics_cluster_group_name }}"
+    state: absent
+
+- name: clean.yml - Flush cleanup handlers
+  ansible.builtin.meta: flush_handlers
+
+- name: clean.yml - End play after cleanup
+  ansible.builtin.meta: end_play
+

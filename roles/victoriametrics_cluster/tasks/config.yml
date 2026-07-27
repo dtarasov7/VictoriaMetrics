@@ -1,0 +1,104 @@
+---
+- name: config.yml - Deploy the vmauth authorization configuration
+  ansible.builtin.template:
+    src: "vmauth.yml.j2"
+    dest: "{{ victoriametrics_cluster_config_dir }}/vmauth.yml"
+    owner: "{{ victoriametrics_cluster_user }}"
+    group: "{{ victoriametrics_cluster_group_name }}"
+    mode: "0600"
+    backup: true
+  notify: victoriametrics_cluster restart vmauth
+  no_log: "{{ victoriametrics_cluster_no_log }}"
+
+- name: config.yml - Validate the vmauth authorization configuration
+  ansible.builtin.command:
+    argv:
+      - "{{ victoriametrics_cluster_vmauth_binary }}"
+      - "-auth.config={{ victoriametrics_cluster_config_dir }}/vmauth.yml"
+      - "-dryRun"
+  changed_when: false
+  no_log: "{{ victoriametrics_cluster_no_log }}"
+
+- name: config.yml - Deploy the vmagent remote-write password file
+  ansible.builtin.copy:
+    content: "{{ victoriametrics_cluster_password_prometheus }}\n"
+    dest: "{{ victoriametrics_cluster_config_dir }}/vmagent-remote-write-password"
+    owner: "{{ victoriametrics_cluster_user }}"
+    group: "{{ victoriametrics_cluster_group_name }}"
+    mode: "0600"
+  notify: victoriametrics_cluster restart vmagent
+  no_log: "{{ victoriametrics_cluster_no_log }}"
+
+- name: config.yml - Deploy the vmagent scrape configuration
+  ansible.builtin.template:
+    src: "vmagent-promscrape.yml.j2"
+    dest: "{{ victoriametrics_cluster_config_dir }}/vmagent-promscrape.yml"
+    owner: "{{ victoriametrics_cluster_user }}"
+    group: "{{ victoriametrics_cluster_group_name }}"
+    mode: "0640"
+  notify: victoriametrics_cluster restart vmagent
+
+- name: config.yml - Deploy component environment files
+  ansible.builtin.template:
+    src: "component.env.j2"
+    dest: "{{ victoriametrics_cluster_config_dir }}/{{ item }}.env"
+    owner: "root"
+    group: "{{ victoriametrics_cluster_group_name }}"
+    mode: "0640"
+  loop: "{{ victoriametrics_cluster_components }}"
+  notify: "victoriametrics_cluster restart {{ item }}"
+
+- name: config.yml - Deploy component systemd units
+  ansible.builtin.template:
+    src: "component.service.j2"
+    dest: "{{ victoriametrics_cluster_systemd_dir }}/{{ item }}.service"
+    owner: "root"
+    group: "root"
+    mode: "0644"
+  loop: "{{ victoriametrics_cluster_components }}"
+  notify:
+    - victoriametrics_cluster daemon reload
+    - "victoriametrics_cluster restart {{ item }}"
+
+- name: config.yml - Deploy logrotate configuration
+  ansible.builtin.template:
+    src: "logrotate.j2"
+    dest: "{{ victoriametrics_cluster_logrotate_file }}"
+    owner: "root"
+    group: "root"
+    mode: "0644"
+
+- name: config.yml - Apply configuration handlers before service checks
+  ansible.builtin.meta: flush_handlers
+
+- name: config.yml - Enable and start VictoriaMetrics services
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: "{{ victoriametrics_cluster_components }}"
+
+- name: config.yml - Wait for local component health endpoints
+  ansible.builtin.uri:
+    url: >-
+      {{ 'https' if item.name == 'vmauth' and victoriametrics_cluster_https else 'http' }}://127.0.0.1:{{ item.port }}/health
+    user: >-
+      {{ victoriametrics_cluster_vmauth_grafana_username if item.name == 'vmauth' else omit }}
+    password: >-
+      {{ victoriametrics_cluster_password_grafana if item.name == 'vmauth' else omit }}
+    force_basic_auth: "{{ item.name == 'vmauth' }}"
+    validate_certs: false
+    status_code: 200
+  loop:
+    - {name: "vmstorage", port: "{{ victoriametrics_cluster_vmstorage_http_port }}"}
+    - {name: "vminsert", port: "{{ victoriametrics_cluster_vminsert_http_port }}"}
+    - {name: "vmselect", port: "{{ victoriametrics_cluster_vmselect_http_port }}"}
+    - {name: "vmauth", port: "{{ victoriametrics_cluster_vmauth_http_port }}"}
+    - {name: "vmagent", port: "{{ victoriametrics_cluster_vmagent_http_port }}"}
+  loop_control:
+    label: "{{ item.name }}"
+  register: victoriametrics_cluster_health
+  retries: 12
+  delay: 5
+  until: victoriametrics_cluster_health.status == 200
+  no_log: "{{ victoriametrics_cluster_no_log }}"
