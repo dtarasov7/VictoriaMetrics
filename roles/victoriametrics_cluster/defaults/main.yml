@@ -7,31 +7,34 @@ victoriametrics_cluster_account_id: "0"
 victoriametrics_cluster_bind_address: "0.0.0.0"
 victoriametrics_cluster_supported_distributions:
   - "RED"
-  - "RedOS"
-  - "RED OS"
-  - "RedHat"
-  - "CentOS"
-  - "Rocky"
-  - "AlmaLinux"
+  - "REDOS"
 victoriametrics_cluster_minimum_os_major_version: 7
 
 # Package installation. Override the package name/version for the RedOS 7 repo.
 victoriametrics_cluster_manage_package: true
 victoriametrics_cluster_packages:
   - "victoria-metrics-cluster"
+  - "victoria-metrics-cluster-utils"
 victoriametrics_cluster_package_version: ""
 victoriametrics_cluster_versionlock_enabled: true
 victoriametrics_cluster_versionlock_package: "yum-plugin-versionlock"
 victoriametrics_cluster_prerequisite_packages:
   - "ca-certificates"
   - "xz"
-  - "{{ victoriametrics_cluster_versionlock_package }}"
 
 # Service account and paths
 victoriametrics_cluster_user: "victoriametrics"
 victoriametrics_cluster_group_name: "victoriametrics"
 victoriametrics_cluster_config_dir: "/etc/victoriametrics"
-victoriametrics_cluster_data_dir: "/var/lib/victoriametrics"
+victoriametrics_cluster_vmagent_config_dir: "{{ victoriametrics_cluster_config_dir }}/vmagent"
+victoriametrics_cluster_vmagent_config_file: "{{ victoriametrics_cluster_vmagent_config_dir }}/vmagent.yml"
+victoriametrics_cluster_vmagent_scrape_config_dir: "{{ victoriametrics_cluster_vmagent_config_dir }}/scrape.d"
+victoriametrics_cluster_vmagent_file_sd_dir: "{{ victoriametrics_cluster_vmagent_config_dir }}/file-sd"
+victoriametrics_cluster_vmalert_config_dir: "{{ victoriametrics_cluster_config_dir }}/vmalert"
+victoriametrics_cluster_vmalert_rules_dir: "{{ victoriametrics_cluster_vmalert_config_dir }}/rules"
+victoriametrics_cluster_vmalert_recording_rules_dir: "{{ victoriametrics_cluster_vmalert_rules_dir }}/recording"
+victoriametrics_cluster_vmalert_alert_rules_dir: "{{ victoriametrics_cluster_vmalert_rules_dir }}/alerts"
+victoriametrics_cluster_data_dir: "/srv/victoriametrics"
 victoriametrics_cluster_log_dir: "/var/log/victoriametrics"
 victoriametrics_cluster_log_archive_dir: "{{ victoriametrics_cluster_log_dir }}/archive"
 victoriametrics_cluster_ssl_dir: "{{ victoriametrics_cluster_config_dir }}/ssl"
@@ -44,12 +47,14 @@ victoriametrics_cluster_vmstorage_binary: "/usr/bin/vmstorage"
 victoriametrics_cluster_vmselect_binary: "/usr/bin/vmselect"
 victoriametrics_cluster_vminsert_binary: "/usr/bin/vminsert"
 victoriametrics_cluster_vmauth_binary: "/usr/bin/vmauth"
+victoriametrics_cluster_vmalert_binary: "/usr/bin/vmalert"
 victoriametrics_cluster_components:
   - "vmstorage"
   - "vminsert"
   - "vmselect"
   - "vmauth"
   - "vmagent"
+  - "vmalert"
 
 # Ports
 victoriametrics_cluster_vmstorage_http_port: 8482
@@ -58,7 +63,9 @@ victoriametrics_cluster_vmstorage_vmselect_port: 8401
 victoriametrics_cluster_vminsert_http_port: 8480
 victoriametrics_cluster_vmselect_http_port: 8481
 victoriametrics_cluster_vmauth_http_port: 8427
+victoriametrics_cluster_vmauth_internal_http_port: 8426
 victoriametrics_cluster_vmagent_http_port: 8429
+victoriametrics_cluster_vmalert_http_port: 8880
 
 # Component settings
 victoriametrics_cluster_retention_period: "12"
@@ -68,16 +75,39 @@ victoriametrics_cluster_vminsert_extra_args: []
 victoriametrics_cluster_vmselect_extra_args: []
 victoriametrics_cluster_vmauth_extra_args: []
 victoriametrics_cluster_vmagent_extra_args: []
+victoriametrics_cluster_vmalert_extra_args: []
 victoriametrics_cluster_vmagent_scrape_interval: "15s"
+victoriametrics_cluster_vmagent_config_check_interval: "30s"
+victoriametrics_cluster_vmagent_file_sd_check_interval: "30s"
 victoriametrics_cluster_vmagent_remote_write_url: >-
   {{ 'https://' + inventory_hostname if victoriametrics_cluster_https else 'http://127.0.0.1' }}:{{ victoriametrics_cluster_vmauth_http_port }}/api/v1/write
 victoriametrics_cluster_vmagent_remote_write_tls_server_name: "{{ inventory_hostname }}"
+victoriametrics_cluster_vmalert_config_check_interval: "30s"
+victoriametrics_cluster_vmalert_rule_patterns:
+  - "{{ victoriametrics_cluster_vmalert_recording_rules_dir }}/*.yml"
+  - "{{ victoriametrics_cluster_vmalert_recording_rules_dir }}/*.yaml"
+  - "{{ victoriametrics_cluster_vmalert_alert_rules_dir }}/*.yml"
+  - "{{ victoriametrics_cluster_vmalert_alert_rules_dir }}/*.yaml"
+victoriametrics_cluster_vmalert_notifier_urls: []
+victoriametrics_cluster_vmauth_url: >-
+  {{ 'https://' + inventory_hostname if victoriametrics_cluster_https else 'http://127.0.0.1' }}:{{ victoriametrics_cluster_vmauth_http_port }}
+victoriametrics_cluster_vmalert_datasource_url: "{{ victoriametrics_cluster_vmauth_url }}"
+victoriametrics_cluster_vmalert_remote_read_url: "{{ victoriametrics_cluster_vmauth_url }}"
+victoriametrics_cluster_vmalert_remote_write_url: "{{ victoriametrics_cluster_vmauth_url }}"
+victoriametrics_cluster_vmalert_tls_server_name: "{{ inventory_hostname }}"
 
 # vmauth accounts. Store production values in Ansible Vault, inventory, or HashiCorp Vault.
 victoriametrics_cluster_vmauth_grafana_username: "grafana"
 victoriametrics_cluster_vmauth_prometheus_username: "prometheus"
+victoriametrics_cluster_vmauth_vmalert_username: "vmalert"
+victoriametrics_cluster_backend_username: "victoriametrics-internal"
 victoriametrics_cluster_password_grafana: "CHANGE_ME"
 victoriametrics_cluster_password_prometheus: "CHANGE_ME"
+victoriametrics_cluster_password_vmalert: "CHANGE_ME"
+victoriametrics_cluster_password_backend: "CHANGE_ME"
+victoriametrics_cluster_backend_password_file: "{{ victoriametrics_cluster_config_dir }}/backend-http-password"
+victoriametrics_cluster_vmagent_remote_write_password_file: "{{ victoriametrics_cluster_config_dir }}/vmagent-remote-write-password"
+victoriametrics_cluster_vmalert_password_file: "{{ victoriametrics_cluster_config_dir }}/vmalert-password"
 victoriametrics_cluster_hashi_vault_path_password: >-
   secret=opensource-{{ project_name | default('victoriametrics') }}/data/{{ host_land | default('production') }}/victoriametrics_cluster
 # HashiCorp Vault examples:
@@ -85,6 +115,10 @@ victoriametrics_cluster_hashi_vault_path_password: >-
 #   {{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_password + ':grafana') }}
 # victoriametrics_cluster_password_prometheus: >-
 #   {{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_password + ':prometheus') }}
+# victoriametrics_cluster_password_vmalert: >-
+#   {{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_password + ':vmalert') }}
+# victoriametrics_cluster_password_backend: >-
+#   {{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_password + ':backend') }}
 victoriametrics_cluster_no_log: true
 
 # Optional TLS termination on vmauth. Empty Vault path selects local controller files.

@@ -1,0 +1,121 @@
+---
+- name: Verify single-node VictoriaMetrics
+  hosts: victoriametrics_single
+  gather_facts: false
+  vars:
+    victoriametrics_single_password_grafana: "molecule-grafana-read"
+    victoriametrics_single_password_prometheus: "molecule-prometheus-write"
+  tasks:
+    - name: verify.yml - Read service states
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - is-active
+          - "{{ item }}"
+      loop:
+        - victoriametrics
+        - vmauth
+        - vmagent
+        - vmalert
+      changed_when: false
+      register: victoriametrics_single_verify_service_states
+
+    - name: verify.yml - Assert all services are active
+      ansible.builtin.assert:
+        that:
+          - item.stdout == 'active'
+      loop: "{{ victoriametrics_single_verify_service_states.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: verify.yml - Write a sample through vmauth
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:8427/api/v1/import/prometheus"
+        method: POST
+        user: prometheus
+        password: "{{ victoriametrics_single_password_prometheus }}"
+        force_basic_auth: true
+        body_format: raw
+        body: "molecule_metric{source=\"molecule\"} 42\n"
+        headers:
+          Content-Type: text/plain
+        status_code: 204
+      no_log: true
+
+    - name: verify.yml - Read the sample through vmauth
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:8427/api/v1/query?query=molecule_metric"
+        user: grafana
+        password: "{{ victoriametrics_single_password_grafana }}"
+        force_basic_auth: true
+        return_content: true
+        status_code: 200
+      register: victoriametrics_single_verify_query
+      until:
+        - victoriametrics_single_verify_query.json.status == 'success'
+        - victoriametrics_single_verify_query.json.data.result | length > 0
+      retries: 12
+      delay: 2
+      no_log: true
+
+    - name: verify.yml - Assert the sample value
+      ansible.builtin.assert:
+        that:
+          - victoriametrics_single_verify_query.json.data.result[0].value[1] == '42'
+
+    - name: verify.yml - Read the vmalert recording rule result through vmauth
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:8427/api/v1/query?query=molecule_recorded_metric"
+        user: grafana
+        password: "{{ victoriametrics_single_password_grafana }}"
+        force_basic_auth: true
+        return_content: true
+        status_code: 200
+      register: victoriametrics_single_verify_recording_rule
+      until:
+        - victoriametrics_single_verify_recording_rule.json.status == 'success'
+        - victoriametrics_single_verify_recording_rule.json.data.result | length > 0
+        - victoriametrics_single_verify_recording_rule.json.data.result[0].value[1] == '7'
+      retries: 30
+      delay: 2
+      no_log: true
+
+    - name: verify.yml - Reject unauthenticated access to component HTTP interfaces
+      ansible.builtin.uri:
+        url: "{{ item }}"
+        status_code: 401
+      loop:
+        - "http://127.0.0.1:8428/"
+        - "http://127.0.0.1:8429/vmagent/"
+        - "http://127.0.0.1:8880/vmalert/"
+
+    - name: verify.yml - Access proxied GUI endpoints with the Grafana account
+      ansible.builtin.uri:
+        url: "{{ item }}"
+        user: grafana
+        password: "{{ victoriametrics_single_password_grafana }}"
+        force_basic_auth: true
+        status_code: 200
+      loop:
+        - "http://127.0.0.1:8427/vmui/"
+        - "http://127.0.0.1:8427/vmagent/"
+        - "http://127.0.0.1:8427/vmalert/"
+      no_log: true
+
+    - name: verify.yml - Read managed configuration directories
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/victoriametrics/vmagent/scrape.d
+        - /etc/victoriametrics/vmagent/file-sd
+        - /etc/victoriametrics/vmalert/rules/recording
+        - /etc/victoriametrics/vmalert/rules/alerts
+      register: victoriametrics_single_verify_directories
+
+    - name: verify.yml - Assert managed configuration directories exist
+      ansible.builtin.assert:
+        that:
+          - item.stat.isdir
+      loop: "{{ victoriametrics_single_verify_directories.results }}"
+      loop_control:
+        label: "{{ item.item }}"

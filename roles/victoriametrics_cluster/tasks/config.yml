@@ -19,24 +19,58 @@
   changed_when: false
   no_log: "{{ victoriametrics_cluster_no_log }}"
 
+- name: config.yml - Deploy the backend HTTP password file
+  ansible.builtin.copy:
+    content: "{{ victoriametrics_cluster_password_backend }}\n"
+    dest: "{{ victoriametrics_cluster_backend_password_file }}"
+    owner: "{{ victoriametrics_cluster_user }}"
+    group: "{{ victoriametrics_cluster_group_name }}"
+    mode: "0600"
+  notify:
+    - victoriametrics_cluster restart vmstorage
+    - victoriametrics_cluster restart vminsert
+    - victoriametrics_cluster restart vmselect
+    - victoriametrics_cluster restart vmagent
+    - victoriametrics_cluster restart vmalert
+    - victoriametrics_cluster restart vmauth
+  no_log: "{{ victoriametrics_cluster_no_log }}"
+
 - name: config.yml - Deploy the vmagent remote-write password file
   ansible.builtin.copy:
     content: "{{ victoriametrics_cluster_password_prometheus }}\n"
-    dest: "{{ victoriametrics_cluster_config_dir }}/vmagent-remote-write-password"
+    dest: "{{ victoriametrics_cluster_vmagent_remote_write_password_file }}"
     owner: "{{ victoriametrics_cluster_user }}"
     group: "{{ victoriametrics_cluster_group_name }}"
     mode: "0600"
   notify: victoriametrics_cluster restart vmagent
   no_log: "{{ victoriametrics_cluster_no_log }}"
 
+- name: config.yml - Deploy the vmalert vmauth password file
+  ansible.builtin.copy:
+    content: "{{ victoriametrics_cluster_password_vmalert }}\n"
+    dest: "{{ victoriametrics_cluster_vmalert_password_file }}"
+    owner: "{{ victoriametrics_cluster_user }}"
+    group: "{{ victoriametrics_cluster_group_name }}"
+    mode: "0600"
+  notify: victoriametrics_cluster restart vmalert
+  no_log: "{{ victoriametrics_cluster_no_log }}"
+
 - name: config.yml - Deploy the vmagent scrape configuration
   ansible.builtin.template:
     src: "vmagent-promscrape.yml.j2"
-    dest: "{{ victoriametrics_cluster_config_dir }}/vmagent-promscrape.yml"
+    dest: "{{ victoriametrics_cluster_vmagent_config_file }}"
     owner: "{{ victoriametrics_cluster_user }}"
     group: "{{ victoriametrics_cluster_group_name }}"
     mode: "0640"
   notify: victoriametrics_cluster restart vmagent
+
+- name: config.yml - Validate the vmagent scrape configuration
+  ansible.builtin.command:
+    argv:
+      - "{{ victoriametrics_cluster_vmagent_binary }}"
+      - "-promscrape.config={{ victoriametrics_cluster_vmagent_config_file }}"
+      - "-promscrape.config.dryRun"
+  changed_when: false
 
 - name: config.yml - Deploy component environment files
   ansible.builtin.template:
@@ -81,20 +115,21 @@
 - name: config.yml - Wait for local component health endpoints
   ansible.builtin.uri:
     url: >-
-      {{ 'https' if item.name == 'vmauth' and victoriametrics_cluster_https else 'http' }}://127.0.0.1:{{ item.port }}/health
+      {{ 'https' if item.name == 'vmauth' and victoriametrics_cluster_https else 'http' }}://127.0.0.1:{{ item.port }}{{ item.path }}/health
     user: >-
-      {{ victoriametrics_cluster_vmauth_grafana_username if item.name == 'vmauth' else omit }}
+      {{ victoriametrics_cluster_backend_username if item.protected else omit }}
     password: >-
-      {{ victoriametrics_cluster_password_grafana if item.name == 'vmauth' else omit }}
-    force_basic_auth: "{{ item.name == 'vmauth' }}"
+      {{ victoriametrics_cluster_password_backend if item.protected else omit }}
+    force_basic_auth: "{{ item.protected }}"
     validate_certs: false
     status_code: 200
   loop:
-    - {name: "vmstorage", port: "{{ victoriametrics_cluster_vmstorage_http_port }}"}
-    - {name: "vminsert", port: "{{ victoriametrics_cluster_vminsert_http_port }}"}
-    - {name: "vmselect", port: "{{ victoriametrics_cluster_vmselect_http_port }}"}
-    - {name: "vmauth", port: "{{ victoriametrics_cluster_vmauth_http_port }}"}
-    - {name: "vmagent", port: "{{ victoriametrics_cluster_vmagent_http_port }}"}
+    - {name: "vmstorage", port: "{{ victoriametrics_cluster_vmstorage_http_port }}", path: "", protected: true}
+    - {name: "vminsert", port: "{{ victoriametrics_cluster_vminsert_http_port }}", path: "", protected: true}
+    - {name: "vmselect", port: "{{ victoriametrics_cluster_vmselect_http_port }}", path: "", protected: true}
+    - {name: "vmauth", port: "{{ victoriametrics_cluster_vmauth_internal_http_port }}", path: "", protected: false}
+    - {name: "vmagent", port: "{{ victoriametrics_cluster_vmagent_http_port }}", path: "/vmagent", protected: true}
+    - {name: "vmalert", port: "{{ victoriametrics_cluster_vmalert_http_port }}", path: "/vmalert", protected: true}
   loop_control:
     label: "{{ item.name }}"
   register: victoriametrics_cluster_health

@@ -1,0 +1,33 @@
+---
+- name: Converge single-node VictoriaMetrics
+  hosts: victoriametrics_single
+  gather_facts: true
+  vars:
+    victoriametrics_single_manage_package: false
+    victoriametrics_single_password_grafana: "molecule-grafana-read"
+    victoriametrics_single_password_prometheus: "molecule-prometheus-write"
+    victoriametrics_single_password_vmalert: "molecule-vmalert-access"
+    victoriametrics_single_password_backend: "molecule-backend-http"
+  roles:
+    - role: victoriametrics_single
+  post_tasks:
+    - name: converge.yml - Install a recording rule for vmalert verification
+      ansible.builtin.copy:
+        content: |
+          groups:
+            - name: molecule
+              interval: 1s
+              rules:
+                - record: molecule_recorded_metric
+                  expr: vector(7)
+        dest: /etc/victoriametrics/vmalert/rules/recording/molecule.yml
+        owner: victoriametrics
+        group: victoriametrics
+        mode: "0640"
+      register: victoriametrics_single_test_rule
+
+    - name: converge.yml - Restart vmalert after installing the test rule
+      ansible.builtin.systemd:
+        name: vmalert
+        state: restarted
+      when: victoriametrics_single_test_rule.changed

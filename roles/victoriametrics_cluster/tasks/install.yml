@@ -1,4 +1,10 @@
 ---
+- name: install.yml - Install package manager versionlock plugin
+  ansible.builtin.package:
+    name: "{{ victoriametrics_cluster_versionlock_package }}"
+    state: present
+  when: victoriametrics_cluster_manage_package | bool
+
 - name: install.yml - Install prerequisite packages
   ansible.builtin.package:
     name: "{{ victoriametrics_cluster_prerequisite_packages }}"
@@ -47,6 +53,13 @@
     mode: "{{ item.mode }}"
   loop:
     - {path: "{{ victoriametrics_cluster_config_dir }}", mode: "0750"}
+    - {path: "{{ victoriametrics_cluster_vmagent_config_dir }}", mode: "0750"}
+    - {path: "{{ victoriametrics_cluster_vmagent_scrape_config_dir }}", mode: "0750"}
+    - {path: "{{ victoriametrics_cluster_vmagent_file_sd_dir }}", mode: "0750"}
+    - {path: "{{ victoriametrics_cluster_vmalert_config_dir }}", mode: "0750"}
+    - {path: "{{ victoriametrics_cluster_vmalert_rules_dir }}", mode: "0750"}
+    - {path: "{{ victoriametrics_cluster_vmalert_recording_rules_dir }}", mode: "0750"}
+    - {path: "{{ victoriametrics_cluster_vmalert_alert_rules_dir }}", mode: "0750"}
     - {path: "{{ victoriametrics_cluster_data_dir }}", mode: "0750"}
     - {path: "{{ victoriametrics_cluster_data_dir }}/vmstorage", mode: "0750"}
     - {path: "{{ victoriametrics_cluster_data_dir }}/vmselect", mode: "0750"}
@@ -70,4 +83,3 @@
   loop: "{{ victoriametrics_cluster_binary_stats.results }}"
   loop_control:
     label: "{{ item.item }}"
-

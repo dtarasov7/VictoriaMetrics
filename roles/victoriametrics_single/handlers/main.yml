@@ -1,0 +1,24 @@
+---
+- name: victoriametrics_single daemon reload
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: victoriametrics_single restart victoriametrics
+  ansible.builtin.systemd:
+    name: victoriametrics
+    state: restarted
+
+- name: victoriametrics_single restart vmauth
+  ansible.builtin.systemd:
+    name: vmauth
+    state: restarted
+
+- name: victoriametrics_single restart vmagent
+  ansible.builtin.systemd:
+    name: vmagent
+    state: restarted
+
+- name: victoriametrics_single restart vmalert
+  ansible.builtin.systemd:
+    name: vmalert
+    state: restarted

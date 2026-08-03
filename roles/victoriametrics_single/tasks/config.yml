@@ -1,0 +1,135 @@
+---
+- name: config.yml - Deploy the vmauth authorization configuration
+  ansible.builtin.template:
+    src: vmauth.yml.j2
+    dest: "{{ victoriametrics_single_config_dir }}/vmauth.yml"
+    owner: "{{ victoriametrics_single_user }}"
+    group: "{{ victoriametrics_single_group_name }}"
+    mode: "0600"
+    backup: true
+  notify: victoriametrics_single restart vmauth
+  no_log: "{{ victoriametrics_single_no_log }}"
+
+- name: config.yml - Validate the vmauth authorization configuration
+  ansible.builtin.command:
+    argv:
+      - "{{ victoriametrics_single_vmauth_binary }}"
+      - "-auth.config={{ victoriametrics_single_config_dir }}/vmauth.yml"
+      - "-dryRun"
+  changed_when: false
+  no_log: "{{ victoriametrics_single_no_log }}"
+
+- name: config.yml - Deploy the backend HTTP password file
+  ansible.builtin.copy:
+    content: "{{ victoriametrics_single_password_backend }}\n"
+    dest: "{{ victoriametrics_single_backend_password_file }}"
+    owner: "{{ victoriametrics_single_user }}"
+    group: "{{ victoriametrics_single_group_name }}"
+    mode: "0600"
+  notify:
+    - victoriametrics_single restart victoriametrics
+    - victoriametrics_single restart vmagent
+    - victoriametrics_single restart vmalert
+    - victoriametrics_single restart vmauth
+  no_log: "{{ victoriametrics_single_no_log }}"
+
+- name: config.yml - Deploy the vmagent remote-write password file
+  ansible.builtin.copy:
+    content: "{{ victoriametrics_single_password_prometheus }}\n"
+    dest: "{{ victoriametrics_single_vmagent_remote_write_password_file }}"
+    owner: "{{ victoriametrics_single_user }}"
+    group: "{{ victoriametrics_single_group_name }}"
+    mode: "0600"
+  notify: victoriametrics_single restart vmagent
+  no_log: "{{ victoriametrics_single_no_log }}"
+
+- name: config.yml - Deploy the vmalert vmauth password file
+  ansible.builtin.copy:
+    content: "{{ victoriametrics_single_password_vmalert }}\n"
+    dest: "{{ victoriametrics_single_vmalert_password_file }}"
+    owner: "{{ victoriametrics_single_user }}"
+    group: "{{ victoriametrics_single_group_name }}"
+    mode: "0600"
+  notify: victoriametrics_single restart vmalert
+  no_log: "{{ victoriametrics_single_no_log }}"
+
+- name: config.yml - Deploy the vmagent scrape configuration
+  ansible.builtin.template:
+    src: vmagent.yml.j2
+    dest: "{{ victoriametrics_single_vmagent_config_file }}"
+    owner: "{{ victoriametrics_single_user }}"
+    group: "{{ victoriametrics_single_group_name }}"
+    mode: "0640"
+  notify: victoriametrics_single restart vmagent
+
+- name: config.yml - Validate the vmagent scrape configuration
+  ansible.builtin.command:
+    argv:
+      - "{{ victoriametrics_single_vmagent_binary }}"
+      - "-promscrape.config={{ victoriametrics_single_vmagent_config_file }}"
+      - "-promscrape.config.dryRun"
+  changed_when: false
+
+- name: config.yml - Deploy component environment files
+  ansible.builtin.template:
+    src: component.env.j2
+    dest: "{{ victoriametrics_single_config_dir }}/{{ item }}.env"
+    owner: root
+    group: "{{ victoriametrics_single_group_name }}"
+    mode: "0640"
+  loop: "{{ victoriametrics_single_components }}"
+  notify: "victoriametrics_single restart {{ item }}"
+
+- name: config.yml - Deploy component systemd units
+  ansible.builtin.template:
+    src: component.service.j2
+    dest: "{{ victoriametrics_single_systemd_dir }}/{{ item }}.service"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ victoriametrics_single_components }}"
+  notify:
+    - victoriametrics_single daemon reload
+    - "victoriametrics_single restart {{ item }}"
+
+- name: config.yml - Deploy logrotate configuration
+  ansible.builtin.template:
+    src: logrotate.j2
+    dest: "{{ victoriametrics_single_logrotate_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: config.yml - Apply configuration handlers before service checks
+  ansible.builtin.meta: flush_handlers
+
+- name: config.yml - Enable and start VictoriaMetrics services
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: "{{ victoriametrics_single_components }}"
+
+- name: config.yml - Wait for local component health endpoints
+  ansible.builtin.uri:
+    url: >-
+      {{ 'https' if item.name == 'vmauth' and victoriametrics_single_https else 'http' }}://127.0.0.1:{{ item.port }}{{ item.path }}/health
+    user: >-
+      {{ victoriametrics_single_backend_username if item.protected else omit }}
+    password: >-
+      {{ victoriametrics_single_password_backend if item.protected else omit }}
+    force_basic_auth: "{{ item.protected }}"
+    validate_certs: false
+    status_code: 200
+  loop:
+    - {name: "victoriametrics", port: "{{ victoriametrics_single_http_port }}", path: "", protected: true}
+    - {name: "vmauth", port: "{{ victoriametrics_single_vmauth_internal_http_port }}", path: "", protected: false}
+    - {name: "vmagent", port: "{{ victoriametrics_single_vmagent_http_port }}", path: "/vmagent", protected: true}
+    - {name: "vmalert", port: "{{ victoriametrics_single_vmalert_http_port }}", path: "/vmalert", protected: true}
+  loop_control:
+    label: "{{ item.name }}"
+  register: victoriametrics_single_health
+  retries: 12
+  delay: 5
+  until: victoriametrics_single_health.status == 200
+  no_log: "{{ victoriametrics_single_no_log }}"

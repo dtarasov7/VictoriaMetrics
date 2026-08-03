@@ -1,0 +1,84 @@
+---
+- name: install.yml - Install package manager versionlock plugin
+  ansible.builtin.package:
+    name: "{{ victoriametrics_single_versionlock_package }}"
+    state: present
+  when: victoriametrics_single_manage_package | bool
+
+- name: install.yml - Install prerequisite packages
+  ansible.builtin.package:
+    name: "{{ victoriametrics_single_prerequisite_packages }}"
+    state: present
+  when: victoriametrics_single_manage_package | bool
+
+- name: install.yml - Install VictoriaMetrics RedOS packages
+  ansible.builtin.package:
+    name: >-
+      {{ victoriametrics_single_packages | map('regex_replace', '$',
+         ('-' + victoriametrics_single_package_version) if victoriametrics_single_package_version | length > 0 else '') | list }}
+    state: present
+  when: victoriametrics_single_manage_package | bool
+
+- name: install.yml - Read existing package version locks
+  ansible.builtin.command:
+    argv:
+      - yum
+      - versionlock
+      - list
+  register: victoriametrics_single_versionlock_list
+  changed_when: false
+  when:
+    - victoriametrics_single_manage_package | bool
+    - victoriametrics_single_versionlock_enabled | bool
+
+- name: install.yml - Lock VictoriaMetrics package versions
+  ansible.builtin.command:
+    argv:
+      - yum
+      - versionlock
+      - add
+      - "{{ item }}"
+  loop: "{{ victoriametrics_single_packages }}"
+  when:
+    - victoriametrics_single_manage_package | bool
+    - victoriametrics_single_versionlock_enabled | bool
+    - item not in victoriametrics_single_versionlock_list.stdout
+
+- name: install.yml - Create managed directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ victoriametrics_single_user }}"
+    group: "{{ victoriametrics_single_group_name }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: "{{ victoriametrics_single_config_dir }}", mode: "0750"}
+    - {path: "{{ victoriametrics_single_vmagent_config_dir }}", mode: "0750"}
+    - {path: "{{ victoriametrics_single_vmagent_scrape_config_dir }}", mode: "0750"}
+    - {path: "{{ victoriametrics_single_vmagent_file_sd_dir }}", mode: "0750"}
+    - {path: "{{ victoriametrics_single_vmalert_config_dir }}", mode: "0750"}
+    - {path: "{{ victoriametrics_single_vmalert_rules_dir }}", mode: "0750"}
+    - {path: "{{ victoriametrics_single_vmalert_recording_rules_dir }}", mode: "0750"}
+    - {path: "{{ victoriametrics_single_vmalert_alert_rules_dir }}", mode: "0750"}
+    - {path: "{{ victoriametrics_single_data_dir }}", mode: "0750"}
+    - {path: "{{ victoriametrics_single_data_dir }}/victoriametrics", mode: "0750"}
+    - {path: "{{ victoriametrics_single_data_dir }}/vmagent", mode: "0750"}
+    - {path: "{{ victoriametrics_single_log_dir }}", mode: "0750"}
+    - {path: "{{ victoriametrics_single_log_archive_dir }}", mode: "0750"}
+
+- name: install.yml - Check installed component binaries
+  ansible.builtin.stat:
+    path: "{{ lookup('vars', 'victoriametrics_single_' + item + '_binary') }}"
+  loop: "{{ victoriametrics_single_components }}"
+  register: victoriametrics_single_binary_stats
+
+- name: install.yml - Validate installed component binaries
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.isreg
+      - item.stat.executable
+    fail_msg: "Required binary for {{ item.item }} is missing or not executable."
+  loop: "{{ victoriametrics_single_binary_stats.results }}"
+  loop_control:
+    label: "{{ item.item }}"

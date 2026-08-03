@@ -1,13 +1,39 @@
 # {{ ansible_managed }}
+{% set backend_authorization = 'Basic ' + ((victoriametrics_cluster_backend_username + ':' + victoriametrics_cluster_password_backend) | b64encode) %}
 users:
   - username: {{ victoriametrics_cluster_vmauth_grafana_username | to_json }}
     password: {{ victoriametrics_cluster_password_grafana | to_json }}
-    url_prefix:
+    url_map:
+      - src_paths:
+          - "/vmagent(/.*)?"
+        url_prefix:
 {% for host in groups[victoriametrics_cluster_group] %}
-      - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vmselect_http_port }}/select/{{ victoriametrics_cluster_account_id }}/prometheus/"
+          - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vmagent_http_port }}/"
 {% endfor %}
-    load_balancing_policy: least_loaded
-    retry_status_codes: [500, 502, 503]
+        headers:
+          - {{ ('Authorization: ' + backend_authorization) | to_json }}
+        load_balancing_policy: least_loaded
+        retry_status_codes: [500, 502, 503]
+      - src_paths:
+          - "/vmalert(/.*)?"
+        url_prefix:
+{% for host in groups[victoriametrics_cluster_group] %}
+          - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vmalert_http_port }}/"
+{% endfor %}
+        headers:
+          - {{ ('Authorization: ' + backend_authorization) | to_json }}
+        load_balancing_policy: least_loaded
+        retry_status_codes: [500, 502, 503]
+      - src_paths:
+          - ".*"
+        url_prefix:
+{% for host in groups[victoriametrics_cluster_group] %}
+          - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vmselect_http_port }}/select/{{ victoriametrics_cluster_account_id }}/prometheus/"
+{% endfor %}
+        headers:
+          - {{ ('Authorization: ' + backend_authorization) | to_json }}
+        load_balancing_policy: least_loaded
+        retry_status_codes: [500, 502, 503]
 
   - username: {{ victoriametrics_cluster_vmauth_prometheus_username | to_json }}
     password: {{ victoriametrics_cluster_password_prometheus | to_json }}
@@ -15,6 +41,31 @@ users:
 {% for host in groups[victoriametrics_cluster_group] %}
       - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vminsert_http_port }}/insert/{{ victoriametrics_cluster_account_id }}/prometheus/"
 {% endfor %}
+    headers:
+      - {{ ('Authorization: ' + backend_authorization) | to_json }}
     load_balancing_policy: least_loaded
     retry_status_codes: [500, 502, 503]
 
+  - username: {{ victoriametrics_cluster_vmauth_vmalert_username | to_json }}
+    password: {{ victoriametrics_cluster_password_vmalert | to_json }}
+    url_map:
+      - src_paths:
+          - "/api/v1/query(_range)?(/.*)?"
+        url_prefix:
+{% for host in groups[victoriametrics_cluster_group] %}
+          - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vmselect_http_port }}/select/{{ victoriametrics_cluster_account_id }}/prometheus/"
+{% endfor %}
+        headers:
+          - {{ ('Authorization: ' + backend_authorization) | to_json }}
+        load_balancing_policy: least_loaded
+        retry_status_codes: [500, 502, 503]
+      - src_paths:
+          - "/api/v1/write(/.*)?"
+        url_prefix:
+{% for host in groups[victoriametrics_cluster_group] %}
+          - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vminsert_http_port }}/insert/{{ victoriametrics_cluster_account_id }}/prometheus/"
+{% endfor %}
+        headers:
+          - {{ ('Authorization: ' + backend_authorization) | to_json }}
+        load_balancing_policy: least_loaded
+        retry_status_codes: [500, 502, 503]

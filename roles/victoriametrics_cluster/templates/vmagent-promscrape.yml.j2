@@ -2,16 +2,56 @@
 global:
   scrape_interval: {{ victoriametrics_cluster_vmagent_scrape_interval }}
 
+scrape_config_files:
+  - "{{ victoriametrics_cluster_vmagent_scrape_config_dir }}/*.yml"
+  - "{{ victoriametrics_cluster_vmagent_scrape_config_dir }}/*.yaml"
+
 scrape_configs:
-  - job_name: "victoriametrics/{{ inventory_hostname }}"
+  - job_name: "victoriametrics-cluster/{{ inventory_hostname }}"
+    basic_auth:
+      username: {{ victoriametrics_cluster_backend_username | to_json }}
+      password_file: {{ victoriametrics_cluster_backend_password_file | to_json }}
     static_configs:
       - targets:
           - "127.0.0.1:{{ victoriametrics_cluster_vmstorage_http_port }}"
           - "127.0.0.1:{{ victoriametrics_cluster_vminsert_http_port }}"
           - "127.0.0.1:{{ victoriametrics_cluster_vmselect_http_port }}"
-          - "127.0.0.1:{{ victoriametrics_cluster_vmauth_http_port }}"
-          - "127.0.0.1:{{ victoriametrics_cluster_vmagent_http_port }}"
         labels:
           cluster: "{{ victoriametrics_cluster_group }}"
           node: "{{ inventory_hostname }}"
 
+  - job_name: "vmagent/{{ inventory_hostname }}"
+    metrics_path: /vmagent/metrics
+    basic_auth:
+      username: {{ victoriametrics_cluster_backend_username | to_json }}
+      password_file: {{ victoriametrics_cluster_backend_password_file | to_json }}
+    static_configs:
+      - targets: ["127.0.0.1:{{ victoriametrics_cluster_vmagent_http_port }}"]
+        labels:
+          cluster: "{{ victoriametrics_cluster_group }}"
+          node: "{{ inventory_hostname }}"
+
+  - job_name: "vmalert/{{ inventory_hostname }}"
+    metrics_path: /vmalert/metrics
+    basic_auth:
+      username: {{ victoriametrics_cluster_backend_username | to_json }}
+      password_file: {{ victoriametrics_cluster_backend_password_file | to_json }}
+    static_configs:
+      - targets: ["127.0.0.1:{{ victoriametrics_cluster_vmalert_http_port }}"]
+        labels:
+          cluster: "{{ victoriametrics_cluster_group }}"
+          node: "{{ inventory_hostname }}"
+
+  - job_name: "vmauth/{{ inventory_hostname }}"
+    static_configs:
+      - targets: ["127.0.0.1:{{ victoriametrics_cluster_vmauth_internal_http_port }}"]
+        labels:
+          cluster: "{{ victoriametrics_cluster_group }}"
+          node: "{{ inventory_hostname }}"
+
+  - job_name: "file-sd"
+    file_sd_configs:
+      - files:
+          - "{{ victoriametrics_cluster_vmagent_file_sd_dir }}/*.yml"
+          - "{{ victoriametrics_cluster_vmagent_file_sd_dir }}/*.yaml"
+          - "{{ victoriametrics_cluster_vmagent_file_sd_dir }}/*.json"

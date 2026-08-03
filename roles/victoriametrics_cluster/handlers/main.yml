@@ -27,3 +27,8 @@
   ansible.builtin.systemd:
     name: vmagent
     state: restarted
+
+- name: victoriametrics_cluster restart vmalert
+  ansible.builtin.systemd:
+    name: vmalert
+    state: restarted

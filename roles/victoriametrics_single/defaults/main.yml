@@ -1,0 +1,145 @@
+---
+# Host and package settings
+victoriametrics_single_bind_address: "0.0.0.0"
+victoriametrics_single_supported_distributions:
+  - "RED"
+  - "REDOS"
+victoriametrics_single_minimum_os_major_version: 7
+victoriametrics_single_manage_package: true
+victoriametrics_single_packages:
+  - "victoria-metrics"
+  - "victoria-metrics-utils"
+victoriametrics_single_package_version: ""
+victoriametrics_single_versionlock_enabled: true
+victoriametrics_single_versionlock_package: "yum-plugin-versionlock"
+victoriametrics_single_prerequisite_packages:
+  - "ca-certificates"
+  - "xz"
+
+# Service account and paths
+victoriametrics_single_user: "victoriametrics"
+victoriametrics_single_group_name: "victoriametrics"
+victoriametrics_single_config_dir: "/etc/victoriametrics"
+victoriametrics_single_vmagent_config_dir: "{{ victoriametrics_single_config_dir }}/vmagent"
+victoriametrics_single_vmagent_config_file: "{{ victoriametrics_single_vmagent_config_dir }}/vmagent.yml"
+victoriametrics_single_vmagent_scrape_config_dir: "{{ victoriametrics_single_vmagent_config_dir }}/scrape.d"
+victoriametrics_single_vmagent_file_sd_dir: "{{ victoriametrics_single_vmagent_config_dir }}/file-sd"
+victoriametrics_single_vmalert_config_dir: "{{ victoriametrics_single_config_dir }}/vmalert"
+victoriametrics_single_vmalert_rules_dir: "{{ victoriametrics_single_vmalert_config_dir }}/rules"
+victoriametrics_single_vmalert_recording_rules_dir: "{{ victoriametrics_single_vmalert_rules_dir }}/recording"
+victoriametrics_single_vmalert_alert_rules_dir: "{{ victoriametrics_single_vmalert_rules_dir }}/alerts"
+victoriametrics_single_data_dir: "/srv/victoriametrics"
+victoriametrics_single_log_dir: "/var/log/victoriametrics"
+victoriametrics_single_log_archive_dir: "{{ victoriametrics_single_log_dir }}/archive"
+victoriametrics_single_ssl_dir: "{{ victoriametrics_single_config_dir }}/ssl"
+victoriametrics_single_systemd_dir: "/etc/systemd/system"
+victoriametrics_single_logrotate_file: "/etc/logrotate.d/victoriametrics-single"
+
+# Binary paths from the RedOS packages
+victoriametrics_single_victoriametrics_binary: "/usr/bin/victoria-metrics"
+victoriametrics_single_vmauth_binary: "/usr/bin/vmauth"
+victoriametrics_single_vmagent_binary: "/usr/bin/vmagent"
+victoriametrics_single_vmalert_binary: "/usr/bin/vmalert"
+victoriametrics_single_components:
+  - "victoriametrics"
+  - "vmauth"
+  - "vmagent"
+  - "vmalert"
+
+# Ports
+victoriametrics_single_http_port: 8428
+victoriametrics_single_vmauth_http_port: 8427
+victoriametrics_single_vmauth_internal_http_port: 8426
+victoriametrics_single_vmagent_http_port: 8429
+victoriametrics_single_vmalert_http_port: 8880
+
+# Component settings
+victoriametrics_single_retention_period: "12"
+victoriametrics_single_dedup_min_scrape_interval: "1ms"
+victoriametrics_single_victoriametrics_extra_args: []
+victoriametrics_single_vmauth_extra_args: []
+victoriametrics_single_vmagent_extra_args: []
+victoriametrics_single_vmalert_extra_args: []
+victoriametrics_single_vmagent_scrape_interval: "15s"
+victoriametrics_single_vmagent_config_check_interval: "30s"
+victoriametrics_single_vmagent_file_sd_check_interval: "30s"
+victoriametrics_single_vmauth_url: >-
+  {{ 'https://' + inventory_hostname if victoriametrics_single_https else 'http://127.0.0.1' }}:{{ victoriametrics_single_vmauth_http_port }}
+victoriametrics_single_vmagent_remote_write_url: "{{ victoriametrics_single_vmauth_url }}/api/v1/write"
+victoriametrics_single_vmagent_remote_write_tls_server_name: "{{ inventory_hostname }}"
+victoriametrics_single_vmalert_config_check_interval: "30s"
+victoriametrics_single_vmalert_rule_patterns:
+  - "{{ victoriametrics_single_vmalert_recording_rules_dir }}/*.yml"
+  - "{{ victoriametrics_single_vmalert_recording_rules_dir }}/*.yaml"
+  - "{{ victoriametrics_single_vmalert_alert_rules_dir }}/*.yml"
+  - "{{ victoriametrics_single_vmalert_alert_rules_dir }}/*.yaml"
+victoriametrics_single_vmalert_notifier_urls: []
+victoriametrics_single_vmalert_datasource_url: "{{ victoriametrics_single_vmauth_url }}"
+victoriametrics_single_vmalert_remote_read_url: "{{ victoriametrics_single_vmauth_url }}"
+victoriametrics_single_vmalert_remote_write_url: "{{ victoriametrics_single_vmauth_url }}"
+victoriametrics_single_vmalert_tls_server_name: "{{ inventory_hostname }}"
+
+# vmauth accounts. Store production values in Ansible Vault, inventory, or HashiCorp Vault.
+victoriametrics_single_vmauth_grafana_username: "grafana"
+victoriametrics_single_vmauth_prometheus_username: "prometheus"
+victoriametrics_single_vmauth_vmalert_username: "vmalert"
+victoriametrics_single_backend_username: "victoriametrics-internal"
+victoriametrics_single_password_grafana: "CHANGE_ME"
+victoriametrics_single_password_prometheus: "CHANGE_ME"
+victoriametrics_single_password_vmalert: "CHANGE_ME"
+victoriametrics_single_password_backend: "CHANGE_ME"
+victoriametrics_single_backend_password_file: "{{ victoriametrics_single_config_dir }}/backend-http-password"
+victoriametrics_single_vmagent_remote_write_password_file: "{{ victoriametrics_single_config_dir }}/vmagent-remote-write-password"
+victoriametrics_single_vmalert_password_file: "{{ victoriametrics_single_config_dir }}/vmalert-password"
+victoriametrics_single_hashi_vault_path_password: >-
+  secret=opensource-{{ project_name | default('victoriametrics') }}/data/{{ host_land | default('production') }}/victoriametrics_single
+# HashiCorp Vault examples:
+# victoriametrics_single_password_grafana: >-
+#   {{ lookup('hashi_vault', victoriametrics_single_hashi_vault_path_password + ':grafana') }}
+# victoriametrics_single_password_prometheus: >-
+#   {{ lookup('hashi_vault', victoriametrics_single_hashi_vault_path_password + ':prometheus') }}
+# victoriametrics_single_password_vmalert: >-
+#   {{ lookup('hashi_vault', victoriametrics_single_hashi_vault_path_password + ':vmalert') }}
+# victoriametrics_single_password_backend: >-
+#   {{ lookup('hashi_vault', victoriametrics_single_hashi_vault_path_password + ':backend') }}
+victoriametrics_single_no_log: true
+
+# Optional TLS termination on vmauth. Empty Vault path selects local controller files.
+victoriametrics_single_https: false
+victoriametrics_single_hashi_vault_path: ""
+# victoriametrics_single_hashi_vault_path: >-
+#   secret=opensource-{{ project_name }}/data/cert/{{ inventory_hostname_short | lower }}:
+# victoriametrics_single_hashi_vault_path_root: "secret=opensource-{{ project_name }}/data/cert/root:"
+victoriametrics_single_hashi_vault_path_root: ""
+victoriametrics_single_hashi_vault_path_certificates: "{{ victoriametrics_single_hashi_vault_path }}"
+victoriametrics_single_certfile: "{{ inventory_hostname_short | lower }}.cer"
+victoriametrics_single_cerkeyfile: "{{ inventory_hostname_short | lower }}.key"
+victoriametrics_single_cacertfile: "root.cer"
+victoriametrics_single_local_certs_path: "./certs/"
+victoriametrics_single_certificate_items:
+  - name: "{{ victoriametrics_single_cacertfile | basename }}"
+    content: >-
+      {% if not victoriametrics_single_https %}
+      {% elif victoriametrics_single_hashi_vault_path_certificates | length > 0 %}
+      {{ lookup('hashi_vault', victoriametrics_single_hashi_vault_path_root + (victoriametrics_single_cacertfile | basename)) }}
+      {% else %}
+      {{ lookup('file', victoriametrics_single_local_certs_path + victoriametrics_single_cacertfile, errors='ignore') }}
+      {% endif %}
+  - name: "{{ victoriametrics_single_certfile | basename }}"
+    content: >-
+      {% if not victoriametrics_single_https %}
+      {% elif victoriametrics_single_hashi_vault_path_certificates | length > 0 %}
+      {{ lookup('hashi_vault', victoriametrics_single_hashi_vault_path_certificates + (victoriametrics_single_certfile | basename)) }}
+      {% else %}
+      {{ lookup('file', victoriametrics_single_local_certs_path + victoriametrics_single_certfile, errors='ignore') }}
+      {% endif %}
+  - name: "{{ victoriametrics_single_cerkeyfile | basename }}"
+    content: >-
+      {% if not victoriametrics_single_https %}
+      {% elif victoriametrics_single_hashi_vault_path_certificates | length > 0 %}
+      {{ lookup('hashi_vault', victoriametrics_single_hashi_vault_path_certificates + (victoriametrics_single_cerkeyfile | basename)) }}
+      {% else %}
+      {{ lookup('file', victoriametrics_single_local_certs_path + victoriametrics_single_cerkeyfile, errors='ignore') }}
+      {% endif %}
+victoriametrics_single_certificates: >-
+  {{ victoriametrics_single_certificate_items if victoriametrics_single_https else [] }}

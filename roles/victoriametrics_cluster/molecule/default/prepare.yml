@@ -47,4 +47,4 @@
         - {source: "vmselect-prod", destination: "vmselect"}
         - {source: "vmauth-prod", destination: "vmauth"}
         - {source: "vmagent-prod", destination: "vmagent"}
-
+        - {source: "vmalert-prod", destination: "vmalert"}

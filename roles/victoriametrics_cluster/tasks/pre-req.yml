@@ -25,11 +25,20 @@
     that:
       - victoriametrics_cluster_password_grafana | length >= 12
       - victoriametrics_cluster_password_prometheus | length >= 12
+      - victoriametrics_cluster_password_vmalert | length >= 12
+      - victoriametrics_cluster_password_backend | length >= 12
       - victoriametrics_cluster_password_grafana != 'CHANGE_ME'
       - victoriametrics_cluster_password_prometheus != 'CHANGE_ME'
-      - victoriametrics_cluster_password_grafana != victoriametrics_cluster_password_prometheus
+      - victoriametrics_cluster_password_vmalert != 'CHANGE_ME'
+      - victoriametrics_cluster_password_backend != 'CHANGE_ME'
+      - >-
+        [victoriametrics_cluster_password_grafana,
+         victoriametrics_cluster_password_prometheus,
+         victoriametrics_cluster_password_vmalert,
+         victoriametrics_cluster_password_backend] | unique | length == 4
     fail_msg: >-
-      Set distinct passwords of at least 12 characters for Grafana and Prometheus.
+      Set four distinct passwords of at least 12 characters for Grafana,
+      Prometheus, vmalert, and backend HTTP authentication.
   no_log: "{{ victoriametrics_cluster_no_log }}"
 
 - name: pre-req.yml - Validate certificate contents
@@ -46,4 +55,3 @@
   tags:
     - ssl
     - certs
-

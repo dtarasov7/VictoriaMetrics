@@ -5,6 +5,8 @@
   vars:
     victoriametrics_cluster_password_grafana: "molecule-grafana-read"
     victoriametrics_cluster_password_prometheus: "molecule-prometheus-write"
+    victoriametrics_cluster_password_vmalert: "molecule-vmalert-access"
+    victoriametrics_cluster_password_backend: "molecule-backend-http"
   tasks:
     - name: verify.yml - Read service states
       ansible.builtin.command:
@@ -18,6 +20,7 @@
         - vmselect
         - vminsert
         - vmauth
+        - vmalert
       changed_when: false
       register: victoriametrics_verify_service_states
 
@@ -67,6 +70,66 @@
           - victoriametrics_verify_query.json.data.result[0].value[1] == '42'
       run_once: true
 
+    - name: verify.yml - Read the vmalert recording rule result through vmauth
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:8427/api/v1/query?query=molecule_recorded_metric"
+        user: grafana
+        password: "{{ victoriametrics_cluster_password_grafana }}"
+        force_basic_auth: true
+        return_content: true
+        status_code: 200
+      register: victoriametrics_verify_recording_rule
+      until:
+        - victoriametrics_verify_recording_rule.json.status == 'success'
+        - victoriametrics_verify_recording_rule.json.data.result | length > 0
+        - victoriametrics_verify_recording_rule.json.data.result[0].value[1] == '7'
+      retries: 30
+      delay: 2
+      run_once: true
+      no_log: true
+
+    - name: verify.yml - Reject unauthenticated access to component HTTP interfaces
+      ansible.builtin.uri:
+        url: "{{ item }}"
+        status_code: 401
+      loop:
+        - "http://127.0.0.1:8482/"
+        - "http://127.0.0.1:8480/"
+        - "http://127.0.0.1:8481/"
+        - "http://127.0.0.1:8429/vmagent/"
+        - "http://127.0.0.1:8880/vmalert/"
+
+    - name: verify.yml - Access proxied GUI endpoints with the Grafana account
+      ansible.builtin.uri:
+        url: "{{ item }}"
+        user: grafana
+        password: "{{ victoriametrics_cluster_password_grafana }}"
+        force_basic_auth: true
+        status_code: 200
+      loop:
+        - "http://127.0.0.1:8427/vmagent/"
+        - "http://127.0.0.1:8427/vmalert/"
+      run_once: true
+      no_log: true
+
+    - name: verify.yml - Read managed configuration directories
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/victoriametrics/vmagent/scrape.d
+        - /etc/victoriametrics/vmagent/file-sd
+        - /etc/victoriametrics/vmalert/rules/recording
+        - /etc/victoriametrics/vmalert/rules/alerts
+      register: victoriametrics_verify_directories
+
+    - name: verify.yml - Assert managed configuration directories exist
+      ansible.builtin.assert:
+        that:
+          - item.stat.isdir
+      loop: "{{ victoriametrics_verify_directories.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
     - name: verify.yml - Stop one storage and select node
       ansible.builtin.systemd:
         name: "{{ item }}"
@@ -104,4 +167,3 @@
         - vmselect
       delegate_to: vm-node-3
       run_once: true
-

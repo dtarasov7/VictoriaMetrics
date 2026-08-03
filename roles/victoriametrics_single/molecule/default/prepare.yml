@@ -1,0 +1,48 @@
+---
+- name: Prepare VictoriaMetrics binaries
+  hosts: all
+  gather_facts: false
+  vars:
+    victoriametrics_test_version: "1.148.0"
+    victoriametrics_test_release_url: >-
+      https://github.com/VictoriaMetrics/VictoriaMetrics/releases/download/v{{ victoriametrics_test_version }}
+  tasks:
+    - name: prepare.yml - Download the single-node archive
+      ansible.builtin.get_url:
+        url: >-
+          {{ victoriametrics_test_release_url }}/victoria-metrics-linux-amd64-v{{ victoriametrics_test_version }}.tar.gz
+        dest: /tmp/victoriametrics-single.tar.gz
+        mode: "0644"
+
+    - name: prepare.yml - Download the utilities archive
+      ansible.builtin.get_url:
+        url: >-
+          {{ victoriametrics_test_release_url }}/vmutils-linux-amd64-v{{ victoriametrics_test_version }}.tar.gz
+        dest: /tmp/victoriametrics-vmutils.tar.gz
+        mode: "0644"
+
+    - name: prepare.yml - Extract the single-node archive
+      ansible.builtin.unarchive:
+        src: /tmp/victoriametrics-single.tar.gz
+        dest: /tmp
+        remote_src: true
+
+    - name: prepare.yml - Extract the utilities archive
+      ansible.builtin.unarchive:
+        src: /tmp/victoriametrics-vmutils.tar.gz
+        dest: /tmp
+        remote_src: true
+
+    - name: prepare.yml - Install test component binaries
+      ansible.builtin.copy:
+        src: "/tmp/{{ item.source }}"
+        dest: "/usr/bin/{{ item.destination }}"
+        owner: root
+        group: root
+        mode: "0755"
+        remote_src: true
+      loop:
+        - {source: "victoria-metrics-prod", destination: "victoria-metrics"}
+        - {source: "vmauth-prod", destination: "vmauth"}
+        - {source: "vmagent-prod", destination: "vmagent"}
+        - {source: "vmalert-prod", destination: "vmalert"}

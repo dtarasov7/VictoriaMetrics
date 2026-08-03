@@ -1,0 +1,22 @@
+---
+- name: ssl.yml - Create the TLS directory
+  ansible.builtin.file:
+    path: "{{ victoriametrics_single_ssl_dir }}"
+    state: directory
+    owner: "{{ victoriametrics_single_user }}"
+    group: "{{ victoriametrics_single_group_name }}"
+    mode: "0700"
+
+- name: ssl.yml - Install vmauth TLS files
+  ansible.builtin.copy:
+    content: "{{ item.content }}"
+    dest: "{{ victoriametrics_single_ssl_dir }}/{{ item.name }}"
+    owner: "{{ victoriametrics_single_user }}"
+    group: "{{ victoriametrics_single_group_name }}"
+    mode: "0600"
+    backup: true
+  loop: "{{ victoriametrics_single_certificates }}"
+  loop_control:
+    label: "{{ item.name }}"
+  notify: victoriametrics_single restart vmauth
+  no_log: "{{ victoriametrics_single_no_log }}"

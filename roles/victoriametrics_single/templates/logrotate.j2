@@ -1,0 +1,12 @@
+{{ victoriametrics_single_log_dir }}/*.log {
+    daily
+    rotate 7
+    maxsize 1G
+    compress
+    compresscmd /usr/bin/xz
+    compressext .xz
+    olddir {{ victoriametrics_single_log_archive_dir }}
+    copytruncate
+    missingok
+    notifempty
+}
