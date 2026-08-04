@@ -1,0 +1,5 @@
+# {{ ansible_managed }}
+groups:
+  - name: "ansible managed recording rules"
+    rules:
+{{ victoriametrics_cluster_prometheus_compat_recording_rules | to_nice_yaml(indent=2, sort_keys=False) | indent(6, true) }}

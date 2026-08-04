@@ -1,0 +1,6 @@
+groups:
+  - name: molecule-custom-recording
+    interval: 1s
+    rules:
+      - record: molecule_custom_record
+        expr: vector(11)

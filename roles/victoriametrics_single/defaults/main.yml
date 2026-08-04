@@ -67,12 +67,100 @@ victoriametrics_single_vmauth_url: >-
   {{ 'https://' + inventory_hostname if victoriametrics_single_https else 'http://127.0.0.1' }}:{{ victoriametrics_single_vmauth_http_port }}
 victoriametrics_single_vmagent_remote_write_url: "{{ victoriametrics_single_vmauth_url }}/api/v1/write"
 victoriametrics_single_vmagent_remote_write_tls_server_name: "{{ inventory_hostname }}"
+
+# Compatibility with inventory variables from the previous Prometheus role.
+victoriametrics_single_prometheus_compatibility_enabled: true
+victoriametrics_single_prometheus_compat_config_dir: "{{ prometheus_config_dir | default('/etc/prometheus') }}"
+victoriametrics_single_prometheus_compat_global: "{{ prometheus_global | default({}) }}"
+victoriametrics_single_prometheus_compat_external_labels: >-
+  {{ prometheus_external_labels | default({
+       'environment': ansible_fqdn | default(ansible_host) | default(inventory_hostname)
+     }) }}
+victoriametrics_single_prometheus_compat_default_scrape_configs:
+  - job_name: "node"
+    file_sd_configs:
+      - files:
+          - "{{ victoriametrics_single_vmagent_file_sd_dir }}/node.yml"
+  - job_name: "node_exporter"
+    metrics_path: "/metrics"
+    static_configs:
+      - targets:
+          - "{{ ansible_fqdn | default(ansible_host) | default('localhost') }}:9100"
+victoriametrics_single_prometheus_compat_scrape_configs: >-
+  {{ prometheus_scrape_configs | default(victoriametrics_single_prometheus_compat_default_scrape_configs) }}
+victoriametrics_single_prometheus_compat_targets: "{{ prometheus_targets | default({}) }}"
+victoriametrics_single_prometheus_compat_static_target_files: >-
+  {{ prometheus_static_targets_files | default('prometheus/targets/*.yml') }}
+victoriametrics_single_prometheus_compat_auto_remove_file_sd: >-
+  {{ prometheus_auto_remove_config | default(false) }}
+victoriametrics_single_prometheus_compat_default_alertmanager_config:
+  - scheme: "http"
+    static_configs:
+      - targets:
+          - "127.0.0.1:9093"
+victoriametrics_single_prometheus_compat_alertmanager_config: >-
+  {{ prometheus_alertmanager_config | default(victoriametrics_single_prometheus_compat_default_alertmanager_config) }}
+victoriametrics_single_prometheus_compat_alert_relabel_configs: >-
+  {{ prometheus_alert_relabel_configs | default([]) }}
+victoriametrics_single_prometheus_compat_default_alert_rules:
+  - alert: "InstanceDown"
+    expr: 'up{job="node-exporter"} == 0'
+    for: "5m"
+    labels:
+      severity: "critical"
+    annotations:
+      description: '{% raw %}{{ $labels.instance }} of job {{ $labels.job }} has been down for more than 5 minutes.{% endraw %}'
+      summary: '{% raw %}Instance {{ $labels.instance }} down{% endraw %}'
+  - alert: "RebootRequired"
+    expr: "node_reboot_required > 0"
+    labels:
+      severity: "warning"
+    annotations:
+      description: '{% raw %}{{ $labels.instance }} requires a reboot.{% endraw %}'
+      summary: '{% raw %}Instance {{ $labels.instance }} - reboot required{% endraw %}'
+victoriametrics_single_prometheus_compat_alert_rules: >-
+  {{ prometheus_alert_rules | default(victoriametrics_single_prometheus_compat_default_alert_rules) }}
+victoriametrics_single_prometheus_compat_default_recording_rules:
+  - record: "instance:node_cpus:count"
+    expr: 'count(node_cpu_seconds_total{mode="idle"}) without (cpu,mode)'
+  - record: "instance_cpu:node_cpu_seconds_not_idle:rate5m"
+    expr: 'sum(rate(node_cpu_seconds_total{mode!="idle"}[5m])) without (mode)'
+  - record: "instance_mode:node_cpu_seconds:rate5m"
+    expr: "sum(rate(node_cpu_seconds_total[5m])) without (cpu)"
+  - record: "instance:node_cpu_utilization:ratio"
+    expr: 'sum(instance_mode:node_cpu_seconds:rate5m{mode!="idle"}) without (mode) / instance:node_cpus:count'
+  - record: "instance:node_cpu:rate:sum"
+    expr: 'sum(rate(node_cpu_seconds_total{mode!="idle",mode!="iowait"}[3m])) BY (instance)'
+  - record: "instance:node_filesystem_usage:sum"
+    expr: 'sum((node_filesystem_size_bytes{mountpoint="/"} - node_filesystem_free_bytes{mountpoint="/"})) BY (instance)'
+  - record: "instance:node_network_receive_bytes:rate:sum"
+    expr: "sum(rate(node_network_receive_bytes_total[3m])) BY (instance)"
+  - record: "instance:node_network_transmit_bytes:rate:sum"
+    expr: "sum(rate(node_network_transmit_bytes_total[3m])) BY (instance)"
+  - record: "instance:node_cpu:ratio"
+    expr: 'sum(rate(node_cpu_seconds_total{mode!="idle",mode!="iowait"}[5m])) WITHOUT (cpu, mode) / ON(instance) GROUP_LEFT() count(sum(node_cpu_seconds_total) BY (instance, cpu)) BY (instance)'
+victoriametrics_single_prometheus_compat_recording_rules: >-
+  {{ prometheus_records | default(victoriametrics_single_prometheus_compat_default_recording_rules) }}
+victoriametrics_single_prometheus_compat_alert_rule_files: >-
+  {{ prometheus_alert_rules_files | default(['rules/*.rules']) }}
+victoriametrics_single_prometheus_compat_recording_rule_files: >-
+  {{ prometheus_record_rules_files |
+     default(prometheus_records_files | default(['rules/*.records'])) }}
+victoriametrics_single_prometheus_compat_managed_alert_rules_file: >-
+  {{ victoriametrics_single_vmalert_alert_rules_dir }}/ansible_managed.rules
+victoriametrics_single_prometheus_compat_managed_recording_rules_file: >-
+  {{ victoriametrics_single_vmalert_recording_rules_dir }}/ansible_managed.records
+victoriametrics_single_prometheus_compat_notifier_config_file: >-
+  {{ victoriametrics_single_vmalert_config_dir }}/notifiers.yml
+
 victoriametrics_single_vmalert_config_check_interval: "30s"
 victoriametrics_single_vmalert_rule_patterns:
   - "{{ victoriametrics_single_vmalert_recording_rules_dir }}/*.yml"
   - "{{ victoriametrics_single_vmalert_recording_rules_dir }}/*.yaml"
+  - "{{ victoriametrics_single_vmalert_recording_rules_dir }}/*.records"
   - "{{ victoriametrics_single_vmalert_alert_rules_dir }}/*.yml"
   - "{{ victoriametrics_single_vmalert_alert_rules_dir }}/*.yaml"
+  - "{{ victoriametrics_single_vmalert_alert_rules_dir }}/*.rules"
 victoriametrics_single_vmalert_notifier_urls: []
 victoriametrics_single_vmalert_datasource_url: "{{ victoriametrics_single_vmauth_url }}"
 victoriametrics_single_vmalert_remote_read_url: "{{ victoriametrics_single_vmauth_url }}"

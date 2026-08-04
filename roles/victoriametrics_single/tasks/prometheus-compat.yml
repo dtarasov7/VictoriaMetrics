@@ -1,0 +1,191 @@
+---
+- name: prometheus-compat.yml - Initialize controller source file lists
+  ansible.builtin.set_fact:
+    victoriametrics_single_prometheus_compat_static_target_sources: []
+    victoriametrics_single_prometheus_compat_alert_rule_sources: []
+    victoriametrics_single_prometheus_compat_recording_rule_sources: []
+
+- name: prometheus-compat.yml - Discover static target templates
+  ansible.builtin.set_fact:
+    victoriametrics_single_prometheus_compat_static_target_sources: >-
+      {{ victoriametrics_single_prometheus_compat_static_target_sources + [item] }}
+  with_fileglob: "{{ victoriametrics_single_prometheus_compat_static_target_files }}"
+
+- name: prometheus-compat.yml - Discover custom alert rule files
+  ansible.builtin.set_fact:
+    victoriametrics_single_prometheus_compat_alert_rule_sources: >-
+      {{ victoriametrics_single_prometheus_compat_alert_rule_sources + [item] }}
+  with_fileglob: "{{ victoriametrics_single_prometheus_compat_alert_rule_files }}"
+
+- name: prometheus-compat.yml - Discover custom recording rule files
+  ansible.builtin.set_fact:
+    victoriametrics_single_prometheus_compat_recording_rule_sources: >-
+      {{ victoriametrics_single_prometheus_compat_recording_rule_sources + [item] }}
+  with_fileglob: "{{ victoriametrics_single_prometheus_compat_recording_rule_files }}"
+
+- name: prometheus-compat.yml - Deploy alert rules generated from inventory
+  ansible.builtin.template:
+    src: "prometheus-compat-alert.rules.j2"
+    dest: "{{ victoriametrics_single_prometheus_compat_managed_alert_rules_file }}"
+    owner: "{{ victoriametrics_single_user }}"
+    group: "{{ victoriametrics_single_group_name }}"
+    mode: "0640"
+    backup: true
+    validate: "{{ victoriametrics_single_vmalert_binary }} -rule=%s -dryRun"
+  when: victoriametrics_single_prometheus_compat_alert_rules | length > 0
+  notify: victoriametrics_single restart vmalert
+  tags: alerts
+
+- name: prometheus-compat.yml - Remove empty inventory-managed alert rules file
+  ansible.builtin.file:
+    path: "{{ victoriametrics_single_prometheus_compat_managed_alert_rules_file }}"
+    state: absent
+  when: victoriametrics_single_prometheus_compat_alert_rules | length == 0
+  notify: victoriametrics_single restart vmalert
+  tags: alerts
+
+- name: prometheus-compat.yml - Deploy recording rules generated from inventory
+  ansible.builtin.template:
+    src: "prometheus-compat-records.rules.j2"
+    dest: "{{ victoriametrics_single_prometheus_compat_managed_recording_rules_file }}"
+    owner: "{{ victoriametrics_single_user }}"
+    group: "{{ victoriametrics_single_group_name }}"
+    mode: "0640"
+    backup: true
+    validate: "{{ victoriametrics_single_vmalert_binary }} -rule=%s -dryRun"
+  when: victoriametrics_single_prometheus_compat_recording_rules | length > 0
+  notify: victoriametrics_single restart vmalert
+  tags: records
+
+- name: prometheus-compat.yml - Remove empty inventory-managed recording rules file
+  ansible.builtin.file:
+    path: "{{ victoriametrics_single_prometheus_compat_managed_recording_rules_file }}"
+    state: absent
+  when: victoriametrics_single_prometheus_compat_recording_rules | length == 0
+  notify: victoriametrics_single restart vmalert
+  tags: records
+
+- name: prometheus-compat.yml - Copy custom alert rule files
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ victoriametrics_single_vmalert_alert_rules_dir }}/{{ item | basename }}"
+    owner: "{{ victoriametrics_single_user }}"
+    group: "{{ victoriametrics_single_group_name }}"
+    mode: "0640"
+    backup: true
+    validate: "{{ victoriametrics_single_vmalert_binary }} -rule=%s -dryRun"
+  loop: "{{ victoriametrics_single_prometheus_compat_alert_rule_sources }}"
+  notify: victoriametrics_single restart vmalert
+  tags: alerts
+
+- name: prometheus-compat.yml - Copy custom recording rule files
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ victoriametrics_single_vmalert_recording_rules_dir }}/{{ item | basename }}"
+    owner: "{{ victoriametrics_single_user }}"
+    group: "{{ victoriametrics_single_group_name }}"
+    mode: "0640"
+    backup: true
+    validate: "{{ victoriametrics_single_vmalert_binary }} -rule=%s -dryRun"
+  loop: "{{ victoriametrics_single_prometheus_compat_recording_rule_sources }}"
+  notify: victoriametrics_single restart vmalert
+  tags: records
+
+- name: prometheus-compat.yml - Deploy notifier configuration generated from inventory
+  ansible.builtin.template:
+    src: "prometheus-compat-notifiers.yml.j2"
+    dest: "{{ victoriametrics_single_prometheus_compat_notifier_config_file }}"
+    owner: "{{ victoriametrics_single_user }}"
+    group: "{{ victoriametrics_single_group_name }}"
+    mode: "0640"
+    backup: true
+  when: victoriametrics_single_prometheus_compat_alertmanager_config | length > 0
+  notify: victoriametrics_single restart vmalert
+  no_log: "{{ victoriametrics_single_no_log }}"
+
+- name: prometheus-compat.yml - Remove unused compatibility notifier configuration
+  ansible.builtin.file:
+    path: "{{ victoriametrics_single_prometheus_compat_notifier_config_file }}"
+    state: absent
+  when: victoriametrics_single_prometheus_compat_alertmanager_config | length == 0
+  notify: victoriametrics_single restart vmalert
+
+- name: prometheus-compat.yml - Deploy file SD targets generated from inventory
+  ansible.builtin.copy:
+    content: |
+      # Ansible managed
+      {{ item.value | to_nice_yaml(indent=2, sort_keys=False) }}
+    dest: "{{ victoriametrics_single_vmagent_file_sd_dir }}/{{ item.key }}.yml"
+    owner: "{{ victoriametrics_single_user }}"
+    group: "{{ victoriametrics_single_group_name }}"
+    mode: "0640"
+    backup: true
+  loop: "{{ victoriametrics_single_prometheus_compat_targets | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  notify: victoriametrics_single restart vmagent
+  no_log: "{{ victoriametrics_single_no_log }}"
+  tags: targets
+
+- name: prometheus-compat.yml - Deploy file SD targets from controller templates
+  ansible.builtin.template:
+    src: "{{ item }}"
+    dest: >-
+      {{ victoriametrics_single_vmagent_file_sd_dir }}/{{ item | basename | regex_replace('\.j2$', '') }}
+    owner: "{{ victoriametrics_single_user }}"
+    group: "{{ victoriametrics_single_group_name }}"
+    mode: "0640"
+    backup: true
+  loop: "{{ victoriametrics_single_prometheus_compat_static_target_sources }}"
+  notify: victoriametrics_single restart vmagent
+  no_log: "{{ victoriametrics_single_no_log }}"
+  tags: targets
+
+- name: prometheus-compat.yml - Find existing YAML file SD targets
+  ansible.builtin.find:
+    paths: "{{ victoriametrics_single_vmagent_file_sd_dir }}"
+    file_type: file
+    patterns: "*.yml"
+  register: victoriametrics_single_prometheus_compat_existing_file_sd
+  when: victoriametrics_single_prometheus_compat_auto_remove_file_sd | bool
+  tags: targets
+
+- name: prometheus-compat.yml - Build desired file SD filename list
+  ansible.builtin.set_fact:
+    victoriametrics_single_prometheus_compat_desired_file_sd_names: >-
+      {{ (victoriametrics_single_prometheus_compat_targets.keys() |
+          map('regex_replace', '$', '.yml') | list) +
+         (victoriametrics_single_prometheus_compat_static_target_sources |
+          map('basename') | map('regex_replace', '\.j2$', '') | list) }}
+  when: victoriametrics_single_prometheus_compat_auto_remove_file_sd | bool
+  tags: targets
+
+- name: prometheus-compat.yml - Back up unmanaged file SD targets
+  ansible.builtin.copy:
+    remote_src: true
+    src: "{{ item.path }}"
+    dest: "{{ item.path }}.bkp"
+    owner: "{{ victoriametrics_single_user }}"
+    group: "{{ victoriametrics_single_group_name }}"
+    mode: "0640"
+    backup: true
+  loop: "{{ victoriametrics_single_prometheus_compat_existing_file_sd.files | default([]) }}"
+  loop_control:
+    label: "{{ item.path }}"
+  when:
+    - victoriametrics_single_prometheus_compat_auto_remove_file_sd | bool
+    - item.path | basename not in victoriametrics_single_prometheus_compat_desired_file_sd_names
+  tags: targets
+
+- name: prometheus-compat.yml - Remove unmanaged file SD targets
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ victoriametrics_single_prometheus_compat_existing_file_sd.files | default([]) }}"
+  loop_control:
+    label: "{{ item.path }}"
+  when:
+    - victoriametrics_single_prometheus_compat_auto_remove_file_sd | bool
+    - item.path | basename not in victoriametrics_single_prometheus_compat_desired_file_sd_names
+  notify: victoriametrics_single restart vmagent
+  tags: targets

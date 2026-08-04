@@ -1,0 +1,58 @@
+# {{ ansible_managed }}
+{% if victoriametrics_cluster_prometheus_compat_alertmanager_config | length > 0 %}
+static_configs:
+{% for manager in victoriametrics_cluster_prometheus_compat_alertmanager_config %}
+{% set notifier_scheme = manager.scheme | default('http') %}
+{% set notifier_path = manager.path_prefix | default('') | regex_replace('/$', '') %}
+{% for target_group in manager.static_configs | default([]) %}
+  - targets:
+{% for target in target_group.targets | default([]) %}
+{% if '://' in (target | string) %}
+      - {{ target | to_json }}
+{% else %}
+      - {{ (notifier_scheme ~ '://' ~ target ~ notifier_path ~ '/api/v2/alerts') | to_json }}
+{% endif %}
+{% endfor %}
+{% if manager.basic_auth is defined %}
+    basic_auth:
+{{ manager.basic_auth | to_nice_yaml(indent=2, sort_keys=False)
+   | replace(victoriametrics_cluster_prometheus_compat_config_dir + '/ssl', victoriametrics_cluster_ssl_dir)
+   | indent(6, true) }}
+{% endif %}
+{% if manager.authorization is defined %}
+    authorization:
+{{ manager.authorization | to_nice_yaml(indent=2, sort_keys=False) | indent(6, true) }}
+{% endif %}
+{% if manager.tls_config is defined %}
+    tls_config:
+{{ manager.tls_config | to_nice_yaml(indent=2, sort_keys=False)
+   | replace(victoriametrics_cluster_prometheus_compat_config_dir + '/ssl', victoriametrics_cluster_ssl_dir)
+   | indent(6, true) }}
+{% endif %}
+{% if manager.oauth2 is defined %}
+    oauth2:
+{{ manager.oauth2 | to_nice_yaml(indent=2, sort_keys=False) | indent(6, true) }}
+{% endif %}
+{% if manager.bearer_token is defined %}
+    bearer_token: {{ manager.bearer_token | to_json }}
+{% endif %}
+{% if manager.bearer_token_file is defined %}
+    bearer_token_file: {{ manager.bearer_token_file | to_json }}
+{% endif %}
+{% if target_group.labels is defined %}
+    labels:
+{{ target_group.labels | to_nice_yaml(indent=2, sort_keys=False) | indent(6, true) }}
+{% endif %}
+{% if manager.relabel_configs is defined %}
+    alert_relabel_configs:
+{{ manager.relabel_configs | to_nice_yaml(indent=2, sort_keys=False) | indent(6, true) }}
+{% endif %}
+{% endfor %}
+{% endfor %}
+{% else %}
+static_configs: []
+{% endif %}
+{% if victoriametrics_cluster_prometheus_compat_alert_relabel_configs | length > 0 %}
+alert_relabel_configs:
+{{ victoriametrics_cluster_prometheus_compat_alert_relabel_configs | to_nice_yaml(indent=2, sort_keys=False) | indent(2, true) }}
+{% endif %}

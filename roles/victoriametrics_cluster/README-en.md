@@ -53,6 +53,27 @@ The role creates `vmagent/vmagent.yml`, `vmagent/scrape.d`, `vmagent/file-sd`, `
 
 Binary paths use `victoriametrics_cluster_<component>_binary`. Extra flags use `victoriametrics_cluster_<component>_extra_args`. The `vmagent_*_dir` and `vmalert_*_dir` variables control config paths; `vmalert_datasource_url`, `vmalert_remote_read_url`, and `vmalert_remote_write_url` default to local vmauth. A node's cluster address can be overridden with `victoriametrics_cluster_node_address`. See `defaults/main.yml` for every path, port, TLS, secret-file, package, and component variable.
 
+## Compatibility with the previous Prometheus inventory
+
+Compatibility is enabled by default with `victoriametrics_cluster_prometheus_compatibility_enabled`. The role consumes the existing `prometheus_*` variables, so scrape targets and rules do not have to be converted to a new inventory format:
+
+| Previous role variable | VictoriaMetrics result |
+|---|---|
+| `prometheus_global` | `vmagent.yml` global settings; `evaluation_interval` becomes a vmalert flag |
+| `prometheus_external_labels` | vmagent and vmalert external labels |
+| `prometheus_scrape_configs` | scrape jobs in `vmagent.yml` |
+| `prometheus_targets` | `<name>.yml` files in `vmagent/file-sd` |
+| `prometheus_static_targets_files` | controller-side templates rendered into `vmagent/file-sd` |
+| `prometheus_auto_remove_config` | backup to `.bkp` and removal of unmanaged file-SD YAML files |
+| `prometheus_alert_rules`, `prometheus_records` | generated alert and recording rule files |
+| `prometheus_alert_rules_files` | controller-side alert rule files copied into the alerts directory |
+| `prometheus_record_rules_files` or `prometheus_records_files` | controller-side recording rule files copied into the recording directory |
+| `prometheus_alertmanager_config`, `prometheus_alert_relabel_configs` | vmalert notifier configuration |
+
+Legacy `{{ prometheus_config_dir }}/file_sd` and `{{ prometheus_config_dir }}/ssl` references in scrape jobs are rewritten to the role paths. Non-empty `victoriametrics_cluster_vmalert_notifier_urls` takes precedence over the compatibility notifier configuration.
+
+`prometheus_remote_write`, `prometheus_remote_read`, `prometheus_web_config`, and a custom `prometheus_config_file` are intentionally not copied: this architecture manages read/write routing and authentication through vmauth and process flags. vmagent configuration and every rule file are validated before services restart.
+
 ## Inventory and playbook
 
 ```yaml
@@ -100,7 +121,7 @@ Keep `serial: 1` in the playbook so rolling configuration changes do not restart
 
 ## Tags and tests
 
-Tags are `pre-req`, `user`, `install`, `ssl`/`certs`, `config`, and the opt-in destructive `clean` tag. The three-node Docker Molecule scenario checks idempotence, all six services, protected direct GUIs, config directories, the vmalert recording-rule read/write flow, and reads after one backend node is stopped.
+Tags are `pre-req`, `user`, `install`, `ssl`/`certs`, `config`, and the opt-in destructive `clean` tag. The three-node Docker Molecule scenario checks idempotence, all six services, protected direct GUIs, generation of file SD and rules from legacy `prometheus_*` variables and controller files, config directories, the vmalert recording-rule read/write flow, and reads after one backend node is stopped.
 
 ```bash
 cd roles/victoriametrics_cluster

@@ -1,6 +1,14 @@
 # {{ ansible_managed }}
+{% set vmagent_global = {'scrape_interval': victoriametrics_cluster_vmagent_scrape_interval} %}
+{% if victoriametrics_cluster_prometheus_compatibility_enabled | bool %}
+{% set vmagent_compat_global = victoriametrics_cluster_prometheus_compat_global | dict2items | rejectattr('key', 'equalto', 'evaluation_interval') | list | items2dict %}
+{% set vmagent_global = vmagent_global | combine(vmagent_compat_global, recursive=True) %}
+{% if victoriametrics_cluster_prometheus_compat_external_labels | length > 0 %}
+{% set vmagent_global = vmagent_global | combine({'external_labels': victoriametrics_cluster_prometheus_compat_external_labels}, recursive=True) %}
+{% endif %}
+{% endif %}
 global:
-  scrape_interval: {{ victoriametrics_cluster_vmagent_scrape_interval }}
+{{ vmagent_global | to_nice_yaml(indent=2, sort_keys=False) | indent(2, true) }}
 
 scrape_config_files:
   - "{{ victoriametrics_cluster_vmagent_scrape_config_dir }}/*.yml"
@@ -49,9 +57,17 @@ scrape_configs:
           cluster: "{{ victoriametrics_cluster_group }}"
           node: "{{ inventory_hostname }}"
 
+{% if not (victoriametrics_cluster_prometheus_compatibility_enabled | bool) %}
   - job_name: "file-sd"
     file_sd_configs:
       - files:
           - "{{ victoriametrics_cluster_vmagent_file_sd_dir }}/*.yml"
           - "{{ victoriametrics_cluster_vmagent_file_sd_dir }}/*.yaml"
           - "{{ victoriametrics_cluster_vmagent_file_sd_dir }}/*.json"
+{% elif victoriametrics_cluster_prometheus_compat_scrape_configs | length > 0 %}
+{% set prometheus_compat_scrape_yaml = victoriametrics_cluster_prometheus_compat_scrape_configs | to_nice_yaml(indent=2, sort_keys=False) %}
+{{ prometheus_compat_scrape_yaml
+   | replace(victoriametrics_cluster_prometheus_compat_config_dir + '/file_sd', victoriametrics_cluster_vmagent_file_sd_dir)
+   | replace(victoriametrics_cluster_prometheus_compat_config_dir + '/ssl', victoriametrics_cluster_ssl_dir)
+   | indent(2, true) }}
+{% endif %}

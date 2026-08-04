@@ -103,6 +103,28 @@
 | `victoriametrics_cluster_certfile`, `victoriametrics_cluster_cerkeyfile`, `victoriametrics_cluster_cacertfile` | Имена сертификата, ключа и CA |
 | `victoriametrics_cluster_certificate_items`, `victoriametrics_cluster_certificates` | Подготовленный список TLS-файлов; обычно не переопределяется |
 
+## Совместимость с inventory роли Prometheus
+
+Совместимость включена по умолчанию (`victoriametrics_cluster_prometheus_compatibility_enabled: true`). Роль читает прежние переменные `prometheus_*`, поэтому переносить scrape targets и rules в новый формат inventory не требуется:
+
+| Переменная прежней роли | Результат в VictoriaMetrics |
+|---|---|
+| `prometheus_global` | секция `global` в `vmagent.yml`; `evaluation_interval` преобразуется во флаг `vmalert` |
+| `prometheus_external_labels` | external labels для `vmagent` и `vmalert` |
+| `prometheus_scrape_configs` | scrape jobs в `vmagent.yml` |
+| `prometheus_targets` | файлы `<имя>.yml` в `vmagent/file-sd` |
+| `prometheus_static_targets_files` | шаблоны с Ansible controller, отрисованные в `vmagent/file-sd` |
+| `prometheus_auto_remove_config` | резервное копирование в `.bkp` и удаление неуправляемых `*.yml` из file SD |
+| `prometheus_alert_rules` | `vmalert/rules/alerts/ansible_managed.rules` |
+| `prometheus_records` | `vmalert/rules/recording/ansible_managed.records` |
+| `prometheus_alert_rules_files` | готовые alert rules с controller в каталог alerts |
+| `prometheus_record_rules_files` или `prometheus_records_files` | готовые recording rules с controller в каталог recording |
+| `prometheus_alertmanager_config`, `prometheus_alert_relabel_configs` | notifier-конфигурация `vmalert` |
+
+Ссылки на старые `{{ prometheus_config_dir }}/file_sd` и `{{ prometheus_config_dir }}/ssl` в scrape-конфигурации автоматически заменяются путями роли. Если задан непустой `victoriametrics_cluster_vmalert_notifier_urls`, он имеет приоритет над совместимой Alertmanager-конфигурацией.
+
+`prometheus_remote_write`, `prometheus_remote_read`, `prometheus_web_config` и пользовательский `prometheus_config_file` намеренно не переносятся: запись/чтение и авторизация в этой архитектуре задаются через `vmauth` и флаги процессов. Конфигурация `vmagent` и каждый файл правил проверяются соответствующим бинарником до перезапуска сервисов.
+
 ## Inventory
 
 ```yaml
@@ -184,7 +206,7 @@ remote_write:
 
 ## Molecule
 
-Сценарий `molecule/default` создаёт три systemd-контейнера, устанавливает официальные тестовые бинарники, проверяет идемпотентность, шесть сервисов, защиту прямых GUI, каталоги конфигурации, запись через `vmauth`/`vminsert`, recording rule через `vmalert` и чтение после остановки одного `vmstorage` и `vmselect`.
+Сценарий `molecule/default` создаёт три systemd-контейнера, устанавливает официальные тестовые бинарники, проверяет идемпотентность, шесть сервисов, защиту прямых GUI, генерацию file SD и rules из прежних `prometheus_*` переменных и controller-файлов, запись через `vmauth`/`vminsert`, recording rule через `vmalert` и чтение после остановки одного `vmstorage` и `vmselect`.
 
 ```bash
 cd roles/victoriametrics_cluster

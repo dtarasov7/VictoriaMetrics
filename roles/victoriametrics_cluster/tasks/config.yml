@@ -55,6 +55,19 @@
   notify: victoriametrics_cluster restart vmalert
   no_log: "{{ victoriametrics_cluster_no_log }}"
 
+- name: config.yml - Configure compatibility with Prometheus inventory variables
+  ansible.builtin.include_tasks:
+    file: prometheus-compat.yml
+    apply:
+      tags:
+        - config
+  when: victoriametrics_cluster_prometheus_compatibility_enabled | bool
+  tags:
+    - config
+    - targets
+    - alerts
+    - records
+
 - name: config.yml - Deploy the vmagent scrape configuration
   ansible.builtin.template:
     src: "vmagent-promscrape.yml.j2"
@@ -63,6 +76,7 @@
     group: "{{ victoriametrics_cluster_group_name }}"
     mode: "0640"
   notify: victoriametrics_cluster restart vmagent
+  no_log: "{{ victoriametrics_cluster_no_log }}"
 
 - name: config.yml - Validate the vmagent scrape configuration
   ansible.builtin.command:
@@ -71,6 +85,7 @@
       - "-promscrape.config={{ victoriametrics_cluster_vmagent_config_file }}"
       - "-promscrape.config.dryRun"
   changed_when: false
+  no_log: "{{ victoriametrics_cluster_no_log }}"
 
 - name: config.yml - Deploy component environment files
   ansible.builtin.template:

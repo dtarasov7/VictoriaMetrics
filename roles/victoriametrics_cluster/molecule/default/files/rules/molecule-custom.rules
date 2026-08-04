@@ -1,0 +1,6 @@
+groups:
+  - name: molecule-custom-alerts
+    interval: 1s
+    rules:
+      - alert: MoleculeCustomAlert
+        expr: vector(0) > 0

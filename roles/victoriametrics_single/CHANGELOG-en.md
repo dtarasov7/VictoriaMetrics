@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0 — 2026-08-04
+
+- added unchanged-inventory compatibility with the previous Prometheus role variables;
+- mapped scrape configuration and file SD to vmagent, and alert/recording rules and Alertmanager settings to vmalert;
+- added validation for generated configuration and every rule file;
+- extended Molecule coverage for legacy `prometheus_*` variables, target templates, and copied rule files.
+
 ## 1.0.1 — 2026-08-03
 
 - install the `yum versionlock` plugin in a dedicated mandatory task before using versionlock.

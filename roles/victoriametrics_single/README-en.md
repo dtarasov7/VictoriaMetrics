@@ -47,6 +47,27 @@ All variables use the `victoriametrics_single_` prefix. They are documented by c
 | `https`, `hashi_vault_path`, `hashi_vault_path_root`, `hashi_vault_path_certificates` | TLS mode and Vault selection |
 | `certfile`, `cerkeyfile`, `cacertfile`, `local_certs_path`, `certificate_items`, `certificates` | TLS file names, local source, and prepared content |
 
+## Compatibility with the previous Prometheus inventory
+
+Compatibility is enabled by default with `victoriametrics_single_prometheus_compatibility_enabled`. The role consumes the existing `prometheus_*` variables, so scrape targets and rules do not have to be converted to a new inventory format:
+
+| Previous role variable | VictoriaMetrics result |
+|---|---|
+| `prometheus_global` | `vmagent.yml` global settings; `evaluation_interval` becomes a vmalert flag |
+| `prometheus_external_labels` | vmagent and vmalert external labels |
+| `prometheus_scrape_configs` | scrape jobs in `vmagent.yml` |
+| `prometheus_targets` | `<name>.yml` files in `vmagent/file-sd` |
+| `prometheus_static_targets_files` | controller-side templates rendered into `vmagent/file-sd` |
+| `prometheus_auto_remove_config` | backup to `.bkp` and removal of unmanaged file-SD YAML files |
+| `prometheus_alert_rules`, `prometheus_records` | generated alert and recording rule files |
+| `prometheus_alert_rules_files` | controller-side alert rule files copied into the alerts directory |
+| `prometheus_record_rules_files` or `prometheus_records_files` | controller-side recording rule files copied into the recording directory |
+| `prometheus_alertmanager_config`, `prometheus_alert_relabel_configs` | vmalert notifier configuration |
+
+Legacy `{{ prometheus_config_dir }}/file_sd` and `{{ prometheus_config_dir }}/ssl` references in scrape jobs are rewritten to the role paths. Non-empty `victoriametrics_single_vmalert_notifier_urls` takes precedence over the compatibility notifier configuration.
+
+`prometheus_remote_write`, `prometheus_remote_read`, `prometheus_web_config`, and a custom `prometheus_config_file` are intentionally not copied: this architecture manages read/write routing and authentication through vmauth and process flags. vmagent configuration and every rule file are validated before services restart.
+
 ## Inventory and playbook
 
 ```yaml
@@ -73,7 +94,7 @@ all:
 
 VMUI is available at `/vmui/`, vmagent at `/vmagent/`, and vmalert at `/vmalert/` through vmauth with the Grafana account. Prometheus writes to `/api/v1/write` with the Prometheus account.
 
-Tags are `pre-req`, `user`, `install`, `ssl`/`certs`, `config`, and the opt-in `never,clean` cleanup. The Docker Molecule scenario verifies idempotence, services, protected direct GUI access, write/read, directories, and a recording rule evaluated and persisted through vmauth.
+Tags are `pre-req`, `user`, `install`, `ssl`/`certs`, `config`, and the opt-in `never,clean` cleanup. The Docker Molecule scenario verifies idempotence, services, protected direct GUI access, generation of file SD and rules from legacy `prometheus_*` variables and controller files, write/read, directories, and a recording rule evaluated and persisted through vmauth.
 
 ```bash
 cd roles/victoriametrics_single

@@ -4,10 +4,46 @@
   gather_facts: true
   vars:
     victoriametrics_single_manage_package: false
+    victoriametrics_single_no_log: false
     victoriametrics_single_password_grafana: "molecule-grafana-read"
     victoriametrics_single_password_prometheus: "molecule-prometheus-write"
     victoriametrics_single_password_vmalert: "molecule-vmalert-access"
     victoriametrics_single_password_backend: "molecule-backend-http"
+    prometheus_config_dir: "/etc/prometheus"
+    prometheus_global:
+      scrape_interval: "15s"
+      evaluation_interval: "1s"
+    prometheus_external_labels:
+      environment: "molecule"
+    prometheus_scrape_configs:
+      - job_name: "molecule-prometheus-compat"
+        file_sd_configs:
+          - files:
+              - "{{ prometheus_config_dir }}/file_sd/molecule.yml"
+              - "{{ prometheus_config_dir }}/file_sd/molecule-template.yml"
+    prometheus_targets:
+      molecule:
+        - targets:
+            - "127.0.0.1:8426"
+          labels:
+            source: "inventory"
+    prometheus_static_targets_files:
+      - "{{ playbook_dir }}/files/prometheus/targets/*.yml.j2"
+    prometheus_alert_rules:
+      - alert: "MoleculeCompatAlert"
+        expr: "vector(0) > 0"
+    prometheus_records:
+      - record: "molecule_compat_record"
+        expr: "vector(9)"
+    prometheus_alert_rules_files:
+      - "{{ playbook_dir }}/files/rules/*.rules"
+    prometheus_record_rules_files:
+      - "{{ playbook_dir }}/files/rules/*.records"
+    prometheus_alertmanager_config:
+      - scheme: "http"
+        static_configs:
+          - targets:
+              - "127.0.0.1:9093"
   roles:
     - role: victoriametrics_single
   post_tasks:
