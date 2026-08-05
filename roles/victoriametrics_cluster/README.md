@@ -1,8 +1,8 @@
 # Ansible-роль `victoriametrics_cluster`
 
-Роль разворачивает отказоустойчивый кластер VictoriaMetrics на трёх RedOS 7-совместимых хостах. На каждом узле запускаются `vmagent`, `vmstorage`, `vmselect`, `vminsert`, `vmauth` и `vmalert`. По умолчанию данные записываются с `replicationFactor=2`, поэтому кластер продолжает записывать и полностью читать данные при отказе одного `vmstorage`.
+Роль разворачивает кластер VictoriaMetrics на RedOS 7-совместимых хостах. На каждом узле запускаются `vmagent`, `vmstorage`, `vmselect`, `vminsert`, `vmauth` и `vmalert`. По умолчанию используются три узла и `replicationFactor=2`, поэтому кластер продолжает записывать и полностью читать данные при отказе одного `vmstorage`. Для тестовых и небольших установок роль также поддерживает кластер на одном узле без отказоустойчивости.
 
-`vmauth` на каждом узле балансирует запросы по всем трём backend-узлам и разделяет права:
+`vmauth` на каждом узле балансирует запросы по всем backend-узлам inventory-группы и разделяет права:
 
 - пользователь Grafana направляется только в `vmselect` (`/select/0/prometheus/`);
 - пользователь Prometheus направляется только в `vminsert` (`/insert/0/prometheus/`).
@@ -12,15 +12,15 @@
 
 Служебный `/health` у компонентов остаётся без авторизации согласно поведению VictoriaMetrics; он возвращает только состояние готовности и не предоставляет GUI, метрики или конфигурацию.
 
-Для единой отказоустойчивой внешней точки входа нужен внешний L4/L7-балансировщик или DNS над портом `8427` всех трёх узлов. Внутренние порты `8400`, `8401`, `8480`–`8482` не следует публиковать за пределами доверенной сети.
+Для единой отказоустойчивой внешней точки входа в трёхузловой кластер нужен внешний L4/L7-балансировщик или DNS над портом `8427` всех узлов. Внутренние порты `8400`, `8401`, `8480`–`8482` не следует публиковать за пределами доверенной сети.
 
 ## Требования
 
 - Ansible Core 2.14 или новее;
-- ровно три хоста в inventory-группе `victoriametrics_cluster`;
+- три хоста в inventory-группе `victoriametrics_cluster` для режима `ha` или один хост для `single_host`;
 - RedOS 7 или совместимая EL7+ система с systemd;
 - RPM-репозиторий, содержащий пакеты со всеми шестью бинарниками (имена пакетов переопределяются);
-- сетевой доступ между узлами по TCP 8400, 8401, 8480, 8481 и 8482;
+- для многоузловой установки — сетевой доступ между узлами по TCP 8400, 8401, 8480, 8481 и 8482;
 - внешний доступ к TCP 8427 (`vmauth`); TCP 8880 (`vmalert`) наружу публиковать не нужно.
 
 ## Каталоги конфигурации
@@ -30,22 +30,23 @@
 ├── vmagent/
 │   ├── vmagent.yml
 │   ├── scrape.d/
-│   └── file-sd/
+│   └── file_sd/
 └── vmalert/
     └── rules/
         ├── recording/
         └── alerts/
 ```
 
-`vmagent.yml` подключает YAML-файлы дополнительных scrape jobs из `scrape.d` и YAML/JSON targets из `file-sd`. `vmalert` читает YAML-файлы из обоих каталогов правил.
+`vmagent.yml` подключает YAML-файлы дополнительных scrape jobs из `scrape.d` и YAML/JSON targets из `file_sd`. `vmalert` читает YAML-файлы из обоих каталогов правил. При выполнении роли прежний каталог `file-sd` удаляется.
 
 ## Основные переменные
 
 | Переменная | По умолчанию | Назначение |
 |---|---:|---|
 | `victoriametrics_cluster_group` | `victoriametrics_cluster` | Inventory-группа кластера |
-| `victoriametrics_cluster_required_nodes` | `3` | Обязательное число узлов |
-| `victoriametrics_cluster_replication_factor` | `2` | Число копий данных |
+| `victoriametrics_cluster_mode` | `ha` | Режим топологии: `ha` или `single_host` |
+| `victoriametrics_cluster_required_nodes` | вычисляется | `3` для `ha`, `1` для `single_host`; отдельно не переопределяется |
+| `victoriametrics_cluster_replication_factor` | вычисляется | `2` для `ha`, `1` для `single_host`; отдельно не переопределяется |
 | `victoriametrics_cluster_account_id` | `0` | Tenant/account ID в URL VictoriaMetrics |
 | `victoriametrics_cluster_bind_address` | `0.0.0.0` | Адрес прослушивания компонентов |
 | `victoriametrics_cluster_packages` | `[victoria-metrics-cluster]` | Пакеты из репозитория RedOS 7 |
@@ -75,7 +76,7 @@
 | `victoriametrics_cluster_hashi_vault_path` | пусто | HashiCorp Vault path; пусто выбирает локальные файлы |
 | `victoriametrics_cluster_no_log` | `true` | Скрывать задачи с секретами |
 
-Пути бинарников задаются переменными `victoriametrics_cluster_<component>_binary`. Дополнительные флаги задаются списками `victoriametrics_cluster_<component>_extra_args` для каждого из шести компонентов. Адрес отдельного узла можно переопределить через host variable `victoriametrics_cluster_node_address`.
+Пути бинарников задаются переменными `victoriametrics_cluster_<component>_binary`. Дополнительные флаги задаются списками `victoriametrics_cluster_<component>_extra_args` для каждого из шести компонентов. Для межузловых соединений роль использует `ansible_host`, а если он не задан — имя хоста из inventory. Необязательная host variable `victoriametrics_cluster_node_address` нужна только для отдельного адреса межузлового трафика, когда он отличается от management-адреса `ansible_host`, например на узле с несколькими сетевыми интерфейсами.
 
 Остальные переменные:
 
@@ -103,59 +104,67 @@
 | `victoriametrics_cluster_certfile`, `victoriametrics_cluster_cerkeyfile`, `victoriametrics_cluster_cacertfile` | Имена сертификата, ключа и CA |
 | `victoriametrics_cluster_certificate_items`, `victoriametrics_cluster_certificates` | Подготовленный список TLS-файлов; обычно не переопределяется |
 
-## Совместимость с inventory роли Prometheus
+## Конфигурация vmagent и vmalert из inventory
 
-Совместимость включена по умолчанию (`victoriametrics_cluster_prometheus_compatibility_enabled: true`). Роль читает прежние переменные `prometheus_*`, поэтому переносить scrape targets и rules в новый формат inventory не требуется:
+Роль обрабатывает следующие общие переменные. Они имеют одинаковые имена для cluster и single-node ролей:
 
-| Переменная прежней роли | Результат в VictoriaMetrics |
-|---|---|
-| `prometheus_global` | секция `global` в `vmagent.yml`; `evaluation_interval` преобразуется во флаг `vmalert` |
-| `prometheus_external_labels` | external labels для `vmagent` и `vmalert` |
-| `prometheus_scrape_configs` | scrape jobs в `vmagent.yml` |
-| `prometheus_targets` | файлы `<имя>.yml` в `vmagent/file-sd` |
-| `prometheus_static_targets_files` | шаблоны с Ansible controller, отрисованные в `vmagent/file-sd` |
-| `prometheus_auto_remove_config` | резервное копирование в `.bkp` и удаление неуправляемых `*.yml` из file SD |
-| `prometheus_alert_rules` | `vmalert/rules/alerts/ansible_managed.rules` |
-| `prometheus_records` | `vmalert/rules/recording/ansible_managed.records` |
-| `prometheus_alert_rules_files` | готовые alert rules с controller в каталог alerts |
-| `prometheus_record_rules_files` или `prometheus_records_files` | готовые recording rules с controller в каталог recording |
-| `prometheus_alertmanager_config`, `prometheus_alert_relabel_configs` | notifier-конфигурация `vmalert` |
+| Переменная | По умолчанию | Результат |
+|---|---:|---|
+| `victoriametrics_scrape_configs` | `[]` | scrape jobs в `vmagent.yml` |
+| `victoriametrics_targets` | `{}` | файлы `<имя>.yml` в `vmagent/file_sd` |
+| `victoriametrics_static_targets_files` | `[]` | шаблоны с Ansible controller, отрисованные в `vmagent/file_sd` |
+| `victoriametrics_alert_rules` | `[]` | `vmalert/rules/alerts/ansible_managed.rules` |
+| `victoriametrics_records` | `[]` | `vmalert/rules/recording/ansible_managed.records` |
+| `victoriametrics_alert_rules_files` | `[]` | готовые alert rules с controller, скопированные в каталог alerts |
+| `victoriametrics_records_files` | `[]` | готовые recording rules с controller, скопированные в каталог recording |
 
-Ссылки на старые `{{ prometheus_config_dir }}/file_sd` и `{{ prometheus_config_dir }}/ssl` в scrape-конфигурации автоматически заменяются путями роли. Если задан непустой `victoriametrics_cluster_vmalert_notifier_urls`, он имеет приоритет над совместимой Alertmanager-конфигурацией.
+Значения `victoriametrics_scrape_configs` записываются как есть, поэтому пути к file SD в них должны указывать на `victoriametrics_cluster_vmagent_file_sd_dir`. При пустом списке роль создаёт стандартный job `file-sd`, читающий все YAML/JSON-файлы из управляемого каталога. Конфигурация `vmagent` и каждый сгенерированный или скопированный файл правил проверяются соответствующим бинарником до перезапуска сервисов.
 
-`prometheus_remote_write`, `prometheus_remote_read`, `prometheus_web_config` и пользовательский `prometheus_config_file` намеренно не переносятся: запись/чтение и авторизация в этой архитектуре задаются через `vmauth` и флаги процессов. Конфигурация `vmagent` и каждый файл правил проверяются соответствующим бинарником до перезапуска сервисов.
+Если `victoriametrics_cluster_vmalert_notifier_urls` пуст, `vmalert` запускается с `-notifier.blackhole`; при наличии URL каждый из них передаётся через `-notifier.url`.
 
 ## Inventory
 
-```yaml
-all:
-  children:
-    victoriametrics_cluster:
-      hosts:
-        vm01:
-          ansible_host: 10.20.30.11
-          victoriametrics_cluster_node_address: 10.20.30.11
-        vm02:
-          ansible_host: 10.20.30.12
-          victoriametrics_cluster_node_address: 10.20.30.12
-        vm03:
-          ansible_host: 10.20.30.13
-          victoriametrics_cluster_node_address: 10.20.30.13
-      vars:
-        victoriametrics_cluster_packages:
-          - victoria-metrics-cluster-redos7
-        victoriametrics_cluster_package_version: "1.148.0-1"
-        victoriametrics_cluster_password_grafana: !vault |
-          $ANSIBLE_VAULT;1.1;AES256
-          ...
-        victoriametrics_cluster_password_prometheus: !vault |
-          $ANSIBLE_VAULT;1.1;AES256
-          ...
-        victoriametrics_cluster_password_vmalert: "{{ vault_vm_vmalert_password }}"
-        victoriametrics_cluster_password_backend: "{{ vault_vm_backend_password }}"
+### Кластер из трёх узлов
+
+`inventory.ini`:
+
+```ini
+[victoriametrics_cluster]
+vm01 ansible_host=10.20.30.11
+vm02 ansible_host=10.20.30.12
+vm03 ansible_host=10.20.30.13
+
+[victoriametrics_cluster:vars]
+victoriametrics_cluster_mode=ha
+victoriametrics_cluster_packages=["victoria-metrics-cluster-redos7"]
+victoriametrics_cluster_package_version=1.148.0-1
+victoriametrics_cluster_password_grafana={{ vault_vm_grafana_password }}
+victoriametrics_cluster_password_prometheus={{ vault_vm_prometheus_password }}
+victoriametrics_cluster_password_vmalert={{ vault_vm_vmalert_password }}
+victoriametrics_cluster_password_backend={{ vault_vm_backend_password }}
 ```
 
-Вместо Ansible Vault можно раскомментировать lookup-примеры `victoriametrics_cluster_hashi_vault_path_password` в `defaults/main.yml` и задать корректный Vault path/token.
+### Кластер на одном узле
+
+`inventory.ini`:
+
+```ini
+[victoriametrics_cluster]
+vm01 ansible_host=10.20.30.11
+
+[victoriametrics_cluster:vars]
+victoriametrics_cluster_mode=single_host
+victoriametrics_cluster_packages=["victoria-metrics-cluster-redos7"]
+victoriametrics_cluster_package_version=1.148.0-1
+victoriametrics_cluster_password_grafana={{ vault_vm_grafana_password }}
+victoriametrics_cluster_password_prometheus={{ vault_vm_prometheus_password }}
+victoriametrics_cluster_password_vmalert={{ vault_vm_vmalert_password }}
+victoriametrics_cluster_password_backend={{ vault_vm_backend_password }}
+```
+
+В одноузловом варианте сохраняются кластерные API и разделение запросов через `vmauth`, но нет репликации данных и устойчивости к отказу узла.
+
+Переменные `vault_vm_*` в примерах должны быть определены в зашифрованном Ansible Vault-файле, например в `group_vars/victoriametrics_cluster/vault.yml`. Вместо Ansible Vault можно использовать lookup-примеры `victoriametrics_cluster_hashi_vault_path_password` из `defaults/main.yml`, задав корректный Vault path/token.
 
 ## Playbook
 
@@ -206,11 +215,12 @@ remote_write:
 
 ## Molecule
 
-Сценарий `molecule/default` создаёт три systemd-контейнера, устанавливает официальные тестовые бинарники, проверяет идемпотентность, шесть сервисов, защиту прямых GUI, генерацию file SD и rules из прежних `prometheus_*` переменных и controller-файлов, запись через `vmauth`/`vminsert`, recording rule через `vmalert` и чтение после остановки одного `vmstorage` и `vmselect`.
+Сценарий `molecule/default` проверяет режим `ha` на трёх systemd-контейнерах: идемпотентность, шесть сервисов, защиту прямых GUI, обработку `victoriametrics_*` переменных и controller-файлов, запись через `vmauth`/`vminsert`, recording rule через `vmalert` и чтение после остановки одного `vmstorage` и `vmselect`. Сценарий `molecule/single_host` проверяет запуск всех компонентов с RF=1, запись и чтение на одном узле.
 
 ```bash
 cd roles/victoriametrics_cluster
 molecule test
+molecule test -s single_host
 ```
 
 Для внутреннего образа RedOS 7: `MOLECULE_IMAGE=registry.example.net/redos7-systemd-ansible:latest molecule test`.

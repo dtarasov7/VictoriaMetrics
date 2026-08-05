@@ -3,47 +3,49 @@
   hosts: victoriametrics_cluster
   gather_facts: true
   vars:
+    victoriametrics_cluster_mode: "ha"
     victoriametrics_cluster_manage_package: false
     victoriametrics_cluster_no_log: false
     victoriametrics_cluster_password_grafana: "molecule-grafana-read"
     victoriametrics_cluster_password_prometheus: "molecule-prometheus-write"
     victoriametrics_cluster_password_vmalert: "molecule-vmalert-access"
     victoriametrics_cluster_password_backend: "molecule-backend-http"
-    prometheus_config_dir: "/etc/prometheus"
-    prometheus_global:
-      scrape_interval: "15s"
-      evaluation_interval: "1s"
-    prometheus_external_labels:
-      environment: "molecule"
-    prometheus_scrape_configs:
-      - job_name: "molecule-prometheus-compat"
+    victoriametrics_scrape_configs:
+      - job_name: "molecule-inventory-config"
         file_sd_configs:
           - files:
-              - "{{ prometheus_config_dir }}/file_sd/molecule.yml"
-              - "{{ prometheus_config_dir }}/file_sd/molecule-template.yml"
-    prometheus_targets:
+              - "{{ victoriametrics_cluster_vmagent_file_sd_dir }}/molecule.yml"
+              - "{{ victoriametrics_cluster_vmagent_file_sd_dir }}/molecule-template.yml"
+    victoriametrics_targets:
       molecule:
         - targets:
             - "127.0.0.1:8426"
           labels:
             source: "inventory"
-    prometheus_static_targets_files:
-      - "{{ playbook_dir }}/files/prometheus/targets/*.yml.j2"
-    prometheus_alert_rules:
-      - alert: "MoleculeCompatAlert"
+    victoriametrics_static_targets_files:
+      - "{{ playbook_dir }}/files/targets/*.yml.j2"
+    victoriametrics_alert_rules:
+      - alert: "MoleculeInventoryAlert"
         expr: "vector(0) > 0"
-    prometheus_records:
-      - record: "molecule_compat_record"
+    victoriametrics_records:
+      - record: "molecule_inventory_record"
         expr: "vector(9)"
-    prometheus_alert_rules_files:
+    victoriametrics_alert_rules_files:
       - "{{ playbook_dir }}/files/rules/*.rules"
-    prometheus_record_rules_files:
+    victoriametrics_records_files:
       - "{{ playbook_dir }}/files/rules/*.records"
-    prometheus_alertmanager_config:
-      - scheme: "http"
-        static_configs:
-          - targets:
-              - "127.0.0.1:9093"
+  pre_tasks:
+    - name: converge.yml - Check whether the new file SD directory already exists
+      ansible.builtin.stat:
+        path: "{{ victoriametrics_cluster_vmagent_file_sd_dir }}"
+      register: victoriametrics_cluster_new_file_sd_dir
+
+    - name: converge.yml - Create the legacy file SD directory for migration verification
+      ansible.builtin.file:
+        path: "{{ victoriametrics_cluster_vmagent_config_dir }}/file-sd"
+        state: directory
+        mode: "0750"
+      when: not victoriametrics_cluster_new_file_sd_dir.stat.exists
   roles:
     - role: victoriametrics_cluster
   post_tasks:

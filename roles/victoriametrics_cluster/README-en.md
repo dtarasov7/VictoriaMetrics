@@ -1,8 +1,8 @@
 # `victoriametrics_cluster` Ansible role
 
-This role deploys a highly available VictoriaMetrics cluster on three RedOS 7-compatible hosts. Every node runs `vmagent`, `vmstorage`, `vmselect`, `vminsert`, `vmauth`, and `vmalert`. The default replication factor is two, so the cluster can keep writing and return complete reads when one `vmstorage` node is unavailable.
+This role deploys a VictoriaMetrics cluster on RedOS 7-compatible hosts. Every node runs `vmagent`, `vmstorage`, `vmselect`, `vminsert`, `vmauth`, and `vmalert`. The default topology uses three nodes and replication factor two, so the cluster can keep writing and return complete reads when one `vmstorage` node is unavailable. A non-HA single-host cluster is also supported for test and small installations.
 
-Every `vmauth` balances requests across all three backends and separates permissions:
+Every `vmauth` balances requests across all backends in the inventory group and separates permissions:
 
 - the Grafana user is routed only to `vmselect` (`/select/0/prometheus/`);
 - the Prometheus user is routed only to `vminsert` (`/insert/0/prometheus/`).
@@ -12,26 +12,27 @@ Every backend HTTP interface has separate internal Basic Auth, so direct compone
 
 VictoriaMetrics intentionally leaves component `/health` endpoints unauthenticated; they expose readiness only, not GUIs, metrics, or configuration.
 
-A single highly available public endpoint requires an external L4/L7 load balancer or DNS in front of port `8427` on all three nodes. Do not expose internal ports `8400`, `8401`, and `8480`–`8482` outside the trusted network.
+A single highly available public endpoint for the three-node topology requires an external L4/L7 load balancer or DNS in front of port `8427` on every node. Do not expose internal ports `8400`, `8401`, and `8480`–`8482` outside the trusted network.
 
 ## Requirements
 
 - Ansible Core 2.14 or newer;
-- exactly three hosts in the `victoriametrics_cluster` inventory group;
+- three hosts in the `victoriametrics_cluster` inventory group for `ha`, or one host for `single_host`;
 - RedOS 7 or a compatible EL7+ system with systemd;
 - an RPM repository containing packages with all six binaries;
-- inter-node TCP access on 8400, 8401, 8480, 8481, and 8482;
+- for multi-node installations, inter-node TCP access on 8400, 8401, 8480, 8481, and 8482;
 - external TCP access to port 8427.
 
-The role creates `vmagent/vmagent.yml`, `vmagent/scrape.d`, `vmagent/file-sd`, `vmalert/rules/recording`, and `vmalert/rules/alerts` under `/etc/victoriametrics`. The main vmagent config loads YAML scrape fragments and YAML/JSON file-SD targets from these directories.
+The role creates `vmagent/vmagent.yml`, `vmagent/scrape.d`, `vmagent/file_sd`, `vmalert/rules/recording`, and `vmalert/rules/alerts` under `/etc/victoriametrics`. The main vmagent config loads YAML scrape fragments and YAML/JSON file-SD targets from these directories. The legacy `file-sd` directory is removed when the role runs.
 
 ## Main variables
 
 | Variable | Default | Purpose |
 |---|---:|---|
 | `victoriametrics_cluster_group` | `victoriametrics_cluster` | Cluster inventory group |
-| `victoriametrics_cluster_required_nodes` | `3` | Required node count |
-| `victoriametrics_cluster_replication_factor` | `2` | Number of data copies |
+| `victoriametrics_cluster_mode` | `ha` | Topology mode: `ha` or `single_host` |
+| `victoriametrics_cluster_required_nodes` | calculated | `3` for `ha`, `1` for `single_host`; do not override separately |
+| `victoriametrics_cluster_replication_factor` | calculated | `2` for `ha`, `1` for `single_host`; do not override separately |
 | `victoriametrics_cluster_account_id` | `0` | VictoriaMetrics tenant/account ID |
 | `victoriametrics_cluster_packages` | `[victoria-metrics-cluster]` | Packages from the RedOS repository |
 | `victoriametrics_cluster_package_version` | empty | Exact package version |
@@ -51,47 +52,69 @@ The role creates `vmagent/vmagent.yml`, `vmagent/scrape.d`, `vmagent/file-sd`, `
 | `victoriametrics_cluster_https` | `false` | Enable TLS termination on vmauth |
 | `victoriametrics_cluster_hashi_vault_path` | empty | Certificate Vault path; empty selects local files |
 
-Binary paths use `victoriametrics_cluster_<component>_binary`. Extra flags use `victoriametrics_cluster_<component>_extra_args`. The `vmagent_*_dir` and `vmalert_*_dir` variables control config paths; `vmalert_datasource_url`, `vmalert_remote_read_url`, and `vmalert_remote_write_url` default to local vmauth. A node's cluster address can be overridden with `victoriametrics_cluster_node_address`. See `defaults/main.yml` for every path, port, TLS, secret-file, package, and component variable.
+Binary paths use `victoriametrics_cluster_<component>_binary`. Extra flags use `victoriametrics_cluster_<component>_extra_args`. The `vmagent_*_dir` and `vmalert_*_dir` variables control config paths; `vmalert_datasource_url`, `vmalert_remote_read_url`, and `vmalert_remote_write_url` default to local vmauth. Inter-node connections use `ansible_host`, falling back to the inventory hostname when it is not set. The optional per-host `victoriametrics_cluster_node_address` override is only needed when cluster traffic must use an address different from the Ansible management address, for example on a multi-homed host. See `defaults/main.yml` for every path, port, TLS, secret-file, package, and component variable.
 
-## Compatibility with the previous Prometheus inventory
+## Inventory-driven vmagent and vmalert configuration
 
-Compatibility is enabled by default with `victoriametrics_cluster_prometheus_compatibility_enabled`. The role consumes the existing `prometheus_*` variables, so scrape targets and rules do not have to be converted to a new inventory format:
+The role processes the following common variables. Their names are identical for the cluster and single-node roles:
 
-| Previous role variable | VictoriaMetrics result |
-|---|---|
-| `prometheus_global` | `vmagent.yml` global settings; `evaluation_interval` becomes a vmalert flag |
-| `prometheus_external_labels` | vmagent and vmalert external labels |
-| `prometheus_scrape_configs` | scrape jobs in `vmagent.yml` |
-| `prometheus_targets` | `<name>.yml` files in `vmagent/file-sd` |
-| `prometheus_static_targets_files` | controller-side templates rendered into `vmagent/file-sd` |
-| `prometheus_auto_remove_config` | backup to `.bkp` and removal of unmanaged file-SD YAML files |
-| `prometheus_alert_rules`, `prometheus_records` | generated alert and recording rule files |
-| `prometheus_alert_rules_files` | controller-side alert rule files copied into the alerts directory |
-| `prometheus_record_rules_files` or `prometheus_records_files` | controller-side recording rule files copied into the recording directory |
-| `prometheus_alertmanager_config`, `prometheus_alert_relabel_configs` | vmalert notifier configuration |
+| Variable | Default | Result |
+|---|---:|---|
+| `victoriametrics_scrape_configs` | `[]` | scrape jobs in `vmagent.yml` |
+| `victoriametrics_targets` | `{}` | `<name>.yml` files in `vmagent/file_sd` |
+| `victoriametrics_static_targets_files` | `[]` | controller-side templates rendered into `vmagent/file_sd` |
+| `victoriametrics_alert_rules` | `[]` | `vmalert/rules/alerts/ansible_managed.rules` |
+| `victoriametrics_records` | `[]` | `vmalert/rules/recording/ansible_managed.records` |
+| `victoriametrics_alert_rules_files` | `[]` | controller-side alert rule files copied into the alerts directory |
+| `victoriametrics_records_files` | `[]` | controller-side recording rule files copied into the recording directory |
 
-Legacy `{{ prometheus_config_dir }}/file_sd` and `{{ prometheus_config_dir }}/ssl` references in scrape jobs are rewritten to the role paths. Non-empty `victoriametrics_cluster_vmalert_notifier_urls` takes precedence over the compatibility notifier configuration.
+Values from `victoriametrics_scrape_configs` are written unchanged, so file-SD paths must point to `victoriametrics_cluster_vmagent_file_sd_dir`. When the list is empty, the role creates a default `file-sd` job that loads every YAML/JSON file from the managed directory. vmagent configuration and every generated or copied rule file are validated before services restart.
 
-`prometheus_remote_write`, `prometheus_remote_read`, `prometheus_web_config`, and a custom `prometheus_config_file` are intentionally not copied: this architecture manages read/write routing and authentication through vmauth and process flags. vmagent configuration and every rule file are validated before services restart.
+When `victoriametrics_cluster_vmalert_notifier_urls` is empty, vmalert starts with `-notifier.blackhole`; otherwise each URL is passed through `-notifier.url`.
 
 ## Inventory and playbook
 
-```yaml
-all:
-  children:
-    victoriametrics_cluster:
-      hosts:
-        vm01: {ansible_host: 10.20.30.11, victoriametrics_cluster_node_address: 10.20.30.11}
-        vm02: {ansible_host: 10.20.30.12, victoriametrics_cluster_node_address: 10.20.30.12}
-        vm03: {ansible_host: 10.20.30.13, victoriametrics_cluster_node_address: 10.20.30.13}
-      vars:
-        victoriametrics_cluster_packages: [victoria-metrics-cluster-redos7]
-        victoriametrics_cluster_package_version: "1.148.0-1"
-        victoriametrics_cluster_password_grafana: "{{ vault_vm_grafana_password }}"
-        victoriametrics_cluster_password_prometheus: "{{ vault_vm_prometheus_password }}"
-        victoriametrics_cluster_password_vmalert: "{{ vault_vm_vmalert_password }}"
-        victoriametrics_cluster_password_backend: "{{ vault_vm_backend_password }}"
+### Three-node cluster
+
+`inventory.ini`:
+
+```ini
+[victoriametrics_cluster]
+vm01 ansible_host=10.20.30.11
+vm02 ansible_host=10.20.30.12
+vm03 ansible_host=10.20.30.13
+
+[victoriametrics_cluster:vars]
+victoriametrics_cluster_mode=ha
+victoriametrics_cluster_packages=["victoria-metrics-cluster-redos7"]
+victoriametrics_cluster_package_version=1.148.0-1
+victoriametrics_cluster_password_grafana={{ vault_vm_grafana_password }}
+victoriametrics_cluster_password_prometheus={{ vault_vm_prometheus_password }}
+victoriametrics_cluster_password_vmalert={{ vault_vm_vmalert_password }}
+victoriametrics_cluster_password_backend={{ vault_vm_backend_password }}
 ```
+
+### Single-host cluster
+
+`inventory.ini`:
+
+```ini
+[victoriametrics_cluster]
+vm01 ansible_host=10.20.30.11
+
+[victoriametrics_cluster:vars]
+victoriametrics_cluster_mode=single_host
+victoriametrics_cluster_packages=["victoria-metrics-cluster-redos7"]
+victoriametrics_cluster_package_version=1.148.0-1
+victoriametrics_cluster_password_grafana={{ vault_vm_grafana_password }}
+victoriametrics_cluster_password_prometheus={{ vault_vm_prometheus_password }}
+victoriametrics_cluster_password_vmalert={{ vault_vm_vmalert_password }}
+victoriametrics_cluster_password_backend={{ vault_vm_backend_password }}
+```
+
+The single-host topology preserves the cluster APIs and vmauth request separation, but it provides neither data replication nor host-failure tolerance.
+
+The `vault_vm_*` variables in these examples must be defined in an encrypted Ansible Vault file, such as `group_vars/victoriametrics_cluster/vault.yml`.
 
 ```yaml
 ---
@@ -121,11 +144,12 @@ Keep `serial: 1` in the playbook so rolling configuration changes do not restart
 
 ## Tags and tests
 
-Tags are `pre-req`, `user`, `install`, `ssl`/`certs`, `config`, and the opt-in destructive `clean` tag. The three-node Docker Molecule scenario checks idempotence, all six services, protected direct GUIs, generation of file SD and rules from legacy `prometheus_*` variables and controller files, config directories, the vmalert recording-rule read/write flow, and reads after one backend node is stopped.
+Tags are `pre-req`, `user`, `install`, `ssl`/`certs`, `config`, and the opt-in destructive `clean` tag. The default three-node Docker Molecule scenario tests `ha`, including idempotence, all six services, protected direct GUIs, inventory-generated configuration, recording rules, and degraded reads. The `single_host` scenario tests all components with RF=1 plus data writes and reads on one node.
 
 ```bash
 cd roles/victoriametrics_cluster
 molecule test
+molecule test -s single_host
 ```
 
 Set `MOLECULE_IMAGE` to an internal systemd-capable RedOS 7 image for distribution-specific validation.

@@ -8,17 +8,32 @@
       This role supports RedOS 7 and compatible EL7+ systems; detected
       {{ ansible_distribution }} {{ ansible_distribution_version }}.
 
-- name: pre-req.yml - Validate the three-node inventory group
+- name: pre-req.yml - Validate the deployment mode
+  ansible.builtin.assert:
+    that:
+      - victoriametrics_cluster_mode in ['single_host', 'ha']
+    fail_msg: >-
+      victoriametrics_cluster_mode must be either 'single_host' or 'ha';
+      received '{{ victoriametrics_cluster_mode }}'.
+
+- name: pre-req.yml - Validate the cluster topology
   ansible.builtin.assert:
     that:
       - victoriametrics_cluster_group in groups
       - groups[victoriametrics_cluster_group] | length == victoriametrics_cluster_required_nodes | int
       - inventory_hostname in groups[victoriametrics_cluster_group]
-      - victoriametrics_cluster_replication_factor | int >= 1
+      - >-
+        victoriametrics_cluster_required_nodes | int ==
+        (1 if victoriametrics_cluster_mode == 'single_host' else 3)
+      - >-
+        victoriametrics_cluster_replication_factor | int ==
+        (1 if victoriametrics_cluster_mode == 'single_host' else 2)
       - groups[victoriametrics_cluster_group] | length >= (2 * (victoriametrics_cluster_replication_factor | int) - 1)
     fail_msg: >-
-      Inventory group {{ victoriametrics_cluster_group }} must contain exactly
-      {{ victoriametrics_cluster_required_nodes }} nodes and at least 2*N-1 nodes for replication factor N.
+      Mode '{{ victoriametrics_cluster_mode }}' requires exactly
+      {{ 1 if victoriametrics_cluster_mode == 'single_host' else 3 }} nodes and replication factor
+      {{ 1 if victoriametrics_cluster_mode == 'single_host' else 2 }} in inventory group
+      {{ victoriametrics_cluster_group }}.
 
 - name: pre-req.yml - Refuse placeholder vmauth passwords
   ansible.builtin.assert:

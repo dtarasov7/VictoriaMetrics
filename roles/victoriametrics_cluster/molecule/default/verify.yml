@@ -88,7 +88,7 @@
       run_once: true
       no_log: true
 
-    - name: verify.yml - Read Prometheus-compatible recording rule results
+    - name: verify.yml - Read inventory-defined recording rule results
       ansible.builtin.uri:
         url: "http://127.0.0.1:8427/api/v1/query?query={{ item.metric }}"
         user: grafana
@@ -97,43 +97,38 @@
         return_content: true
         status_code: 200
       loop:
-        - {metric: "molecule_compat_record", value: "9"}
+        - {metric: "molecule_inventory_record", value: "9"}
         - {metric: "molecule_custom_record", value: "11"}
-      register: victoriametrics_cluster_verify_compat_rules
+      register: victoriametrics_cluster_verify_inventory_rules
       until:
-        - victoriametrics_cluster_verify_compat_rules.json.status == 'success'
-        - victoriametrics_cluster_verify_compat_rules.json.data.result | length > 0
-        - victoriametrics_cluster_verify_compat_rules.json.data.result[0].value[1] == item.value
+        - victoriametrics_cluster_verify_inventory_rules.json.status == 'success'
+        - victoriametrics_cluster_verify_inventory_rules.json.data.result | length > 0
+        - victoriametrics_cluster_verify_inventory_rules.json.data.result[0].value[1] == item.value
       retries: 30
       delay: 2
       run_once: true
       no_log: true
 
-    - name: verify.yml - Read generated Prometheus compatibility files
+    - name: verify.yml - Read files generated from inventory variables
       ansible.builtin.slurp:
         src: "{{ item }}"
       loop:
         - /etc/victoriametrics/vmagent/vmagent.yml
-        - /etc/victoriametrics/vmagent/file-sd/molecule.yml
-        - /etc/victoriametrics/vmagent/file-sd/molecule-template.yml
+        - /etc/victoriametrics/vmagent/file_sd/molecule.yml
+        - /etc/victoriametrics/vmagent/file_sd/molecule-template.yml
         - /etc/victoriametrics/vmalert/rules/alerts/ansible_managed.rules
         - /etc/victoriametrics/vmalert/rules/recording/ansible_managed.records
-        - /etc/victoriametrics/vmalert/notifiers.yml
-        - /etc/victoriametrics/vmalert.env
-      register: victoriametrics_cluster_verify_compat_files
+      register: victoriametrics_cluster_verify_inventory_files
 
-    - name: verify.yml - Assert Prometheus inventory was translated
+    - name: verify.yml - Assert inventory variables were rendered
       ansible.builtin.assert:
         that:
-          - "'job_name: molecule-prometheus-compat' in (victoriametrics_cluster_verify_compat_files.results[0].content | b64decode)"
-          - "'/etc/victoriametrics/vmagent/file-sd/molecule.yml' in (victoriametrics_cluster_verify_compat_files.results[0].content | b64decode)"
-          - "'/etc/prometheus/file_sd' not in (victoriametrics_cluster_verify_compat_files.results[0].content | b64decode)"
-          - "'source: inventory' in (victoriametrics_cluster_verify_compat_files.results[1].content | b64decode)"
-          - "('template-' + inventory_hostname) in (victoriametrics_cluster_verify_compat_files.results[2].content | b64decode)"
-          - "'MoleculeCompatAlert' in (victoriametrics_cluster_verify_compat_files.results[3].content | b64decode)"
-          - "'molecule_compat_record' in (victoriametrics_cluster_verify_compat_files.results[4].content | b64decode)"
-          - "'http://127.0.0.1:9093/api/v2/alerts' in (victoriametrics_cluster_verify_compat_files.results[5].content | b64decode)"
-          - "'-notifier.config=/etc/victoriametrics/vmalert/notifiers.yml' in (victoriametrics_cluster_verify_compat_files.results[6].content | b64decode)"
+          - "'job_name: molecule-inventory-config' in (victoriametrics_cluster_verify_inventory_files.results[0].content | b64decode)"
+          - "'/etc/victoriametrics/vmagent/file_sd/molecule.yml' in (victoriametrics_cluster_verify_inventory_files.results[0].content | b64decode)"
+          - "'source: inventory' in (victoriametrics_cluster_verify_inventory_files.results[1].content | b64decode)"
+          - "('template-' + inventory_hostname) in (victoriametrics_cluster_verify_inventory_files.results[2].content | b64decode)"
+          - "'MoleculeInventoryAlert' in (victoriametrics_cluster_verify_inventory_files.results[3].content | b64decode)"
+          - "'molecule_inventory_record' in (victoriametrics_cluster_verify_inventory_files.results[4].content | b64decode)"
 
     - name: verify.yml - Check copied custom rule files
       ansible.builtin.stat:
@@ -180,7 +175,7 @@
         path: "{{ item }}"
       loop:
         - /etc/victoriametrics/vmagent/scrape.d
-        - /etc/victoriametrics/vmagent/file-sd
+        - /etc/victoriametrics/vmagent/file_sd
         - /etc/victoriametrics/vmalert/rules/recording
         - /etc/victoriametrics/vmalert/rules/alerts
       register: victoriametrics_verify_directories
@@ -192,6 +187,16 @@
       loop: "{{ victoriametrics_verify_directories.results }}"
       loop_control:
         label: "{{ item.item }}"
+
+    - name: verify.yml - Check the legacy file SD directory
+      ansible.builtin.stat:
+        path: /etc/victoriametrics/vmagent/file-sd
+      register: victoriametrics_cluster_legacy_file_sd_dir
+
+    - name: verify.yml - Assert the legacy file SD directory was removed
+      ansible.builtin.assert:
+        that:
+          - not victoriametrics_cluster_legacy_file_sd_dir.stat.exists
 
     - name: verify.yml - Stop one storage and select node
       ansible.builtin.systemd:

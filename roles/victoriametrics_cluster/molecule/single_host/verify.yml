@@ -1,0 +1,79 @@
+---
+- name: Verify the single-host VictoriaMetrics cluster
+  hosts: victoriametrics_cluster
+  gather_facts: false
+  vars:
+    victoriametrics_cluster_password_grafana: "molecule-grafana-read"
+    victoriametrics_cluster_password_prometheus: "molecule-prometheus-write"
+  tasks:
+    - name: verify.yml - Read service states
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - is-active
+          - "{{ item }}"
+      loop:
+        - vmagent
+        - vmstorage
+        - vmselect
+        - vminsert
+        - vmauth
+        - vmalert
+      changed_when: false
+      register: victoriametrics_single_host_service_states
+
+    - name: verify.yml - Assert all services are active
+      ansible.builtin.assert:
+        that:
+          - item.stdout == 'active'
+      loop: "{{ victoriametrics_single_host_service_states.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: verify.yml - Read vminsert and vmselect environment files
+      ansible.builtin.slurp:
+        src: "/etc/victoriametrics/{{ item }}.env"
+      loop:
+        - vminsert
+        - vmselect
+      register: victoriametrics_single_host_environment_files
+
+    - name: verify.yml - Assert the single-host topology
+      ansible.builtin.assert:
+        that:
+          - "'-replicationFactor=1' in (item.content | b64decode)"
+          - "((item.content | b64decode) | regex_findall('-storageNode=')) | length == 1"
+      loop: "{{ victoriametrics_single_host_environment_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: verify.yml - Write a sample through vmauth and vminsert
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:8427/api/v1/import/prometheus"
+        method: POST
+        user: prometheus
+        password: "{{ victoriametrics_cluster_password_prometheus }}"
+        force_basic_auth: true
+        body_format: raw
+        body: "molecule_single_host_metric 42\n"
+        headers:
+          Content-Type: text/plain
+        status_code: 204
+      no_log: true
+
+    - name: verify.yml - Read the sample through vmauth and vmselect
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:8427/api/v1/query?query=molecule_single_host_metric"
+        user: grafana
+        password: "{{ victoriametrics_cluster_password_grafana }}"
+        force_basic_auth: true
+        return_content: true
+        status_code: 200
+      register: victoriametrics_single_host_query
+      until:
+        - victoriametrics_single_host_query.json.status == 'success'
+        - victoriametrics_single_host_query.json.data.result | length > 0
+        - victoriametrics_single_host_query.json.data.result[0].value[1] == '42'
+      retries: 12
+      delay: 5
+      no_log: true

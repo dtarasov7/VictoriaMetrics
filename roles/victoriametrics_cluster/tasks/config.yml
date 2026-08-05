@@ -55,13 +55,12 @@
   notify: victoriametrics_cluster restart vmalert
   no_log: "{{ victoriametrics_cluster_no_log }}"
 
-- name: config.yml - Configure compatibility with Prometheus inventory variables
+- name: config.yml - Render scrape targets and rules from inventory variables
   ansible.builtin.include_tasks:
-    file: prometheus-compat.yml
+    file: inventory-config.yml
     apply:
       tags:
         - config
-  when: victoriametrics_cluster_prometheus_compatibility_enabled | bool
   tags:
     - config
     - targets

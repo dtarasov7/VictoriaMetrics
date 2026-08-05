@@ -1,0 +1,124 @@
+---
+- name: inventory-config.yml - Initialize controller source file lists
+  ansible.builtin.set_fact:
+    victoriametrics_cluster_static_target_sources: []
+    victoriametrics_cluster_alert_rule_sources: []
+    victoriametrics_cluster_recording_rule_sources: []
+
+- name: inventory-config.yml - Discover static target templates
+  ansible.builtin.set_fact:
+    victoriametrics_cluster_static_target_sources: >-
+      {{ victoriametrics_cluster_static_target_sources + [item] }}
+  with_fileglob: "{{ victoriametrics_static_targets_files }}"
+
+- name: inventory-config.yml - Discover custom alert rule files
+  ansible.builtin.set_fact:
+    victoriametrics_cluster_alert_rule_sources: >-
+      {{ victoriametrics_cluster_alert_rule_sources + [item] }}
+  with_fileglob: "{{ victoriametrics_alert_rules_files }}"
+
+- name: inventory-config.yml - Discover custom recording rule files
+  ansible.builtin.set_fact:
+    victoriametrics_cluster_recording_rule_sources: >-
+      {{ victoriametrics_cluster_recording_rule_sources + [item] }}
+  with_fileglob: "{{ victoriametrics_records_files }}"
+
+- name: inventory-config.yml - Deploy alert rules generated from inventory
+  ansible.builtin.template:
+    src: "inventory-alert.rules.j2"
+    dest: "{{ victoriametrics_cluster_managed_alert_rules_file }}"
+    owner: "{{ victoriametrics_cluster_user }}"
+    group: "{{ victoriametrics_cluster_group_name }}"
+    mode: "0640"
+    backup: true
+    validate: "{{ victoriametrics_cluster_vmalert_binary }} -rule=%s -dryRun"
+  when: victoriametrics_alert_rules | length > 0
+  notify: victoriametrics_cluster restart vmalert
+  tags: alerts
+
+- name: inventory-config.yml - Remove empty inventory-managed alert rules file
+  ansible.builtin.file:
+    path: "{{ victoriametrics_cluster_managed_alert_rules_file }}"
+    state: absent
+  when: victoriametrics_alert_rules | length == 0
+  notify: victoriametrics_cluster restart vmalert
+  tags: alerts
+
+- name: inventory-config.yml - Deploy recording rules generated from inventory
+  ansible.builtin.template:
+    src: "inventory-records.rules.j2"
+    dest: "{{ victoriametrics_cluster_managed_recording_rules_file }}"
+    owner: "{{ victoriametrics_cluster_user }}"
+    group: "{{ victoriametrics_cluster_group_name }}"
+    mode: "0640"
+    backup: true
+    validate: "{{ victoriametrics_cluster_vmalert_binary }} -rule=%s -dryRun"
+  when: victoriametrics_records | length > 0
+  notify: victoriametrics_cluster restart vmalert
+  tags: records
+
+- name: inventory-config.yml - Remove empty inventory-managed recording rules file
+  ansible.builtin.file:
+    path: "{{ victoriametrics_cluster_managed_recording_rules_file }}"
+    state: absent
+  when: victoriametrics_records | length == 0
+  notify: victoriametrics_cluster restart vmalert
+  tags: records
+
+- name: inventory-config.yml - Copy custom alert rule files
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ victoriametrics_cluster_vmalert_alert_rules_dir }}/{{ item | basename }}"
+    owner: "{{ victoriametrics_cluster_user }}"
+    group: "{{ victoriametrics_cluster_group_name }}"
+    mode: "0640"
+    backup: true
+    validate: "{{ victoriametrics_cluster_vmalert_binary }} -rule=%s -dryRun"
+  loop: "{{ victoriametrics_cluster_alert_rule_sources }}"
+  notify: victoriametrics_cluster restart vmalert
+  tags: alerts
+
+- name: inventory-config.yml - Copy custom recording rule files
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ victoriametrics_cluster_vmalert_recording_rules_dir }}/{{ item | basename }}"
+    owner: "{{ victoriametrics_cluster_user }}"
+    group: "{{ victoriametrics_cluster_group_name }}"
+    mode: "0640"
+    backup: true
+    validate: "{{ victoriametrics_cluster_vmalert_binary }} -rule=%s -dryRun"
+  loop: "{{ victoriametrics_cluster_recording_rule_sources }}"
+  notify: victoriametrics_cluster restart vmalert
+  tags: records
+
+- name: inventory-config.yml - Deploy file SD targets generated from inventory
+  ansible.builtin.copy:
+    content: |
+      # Ansible managed
+      {{ item.value | to_nice_yaml(indent=2, sort_keys=False) }}
+    dest: "{{ victoriametrics_cluster_vmagent_file_sd_dir }}/{{ item.key }}.yml"
+    owner: "{{ victoriametrics_cluster_user }}"
+    group: "{{ victoriametrics_cluster_group_name }}"
+    mode: "0640"
+    backup: true
+  loop: "{{ victoriametrics_targets | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  notify: victoriametrics_cluster restart vmagent
+  no_log: "{{ victoriametrics_cluster_no_log }}"
+  tags: targets
+
+- name: inventory-config.yml - Deploy file SD targets from controller templates
+  ansible.builtin.template:
+    src: "{{ item }}"
+    dest: >-
+      {{ victoriametrics_cluster_vmagent_file_sd_dir }}/{{ item | basename | regex_replace('\.j2$', '') }}
+    owner: "{{ victoriametrics_cluster_user }}"
+    group: "{{ victoriametrics_cluster_group_name }}"
+    mode: "0640"
+    backup: true
+  loop: "{{ victoriametrics_cluster_static_target_sources }}"
+  notify: victoriametrics_cluster restart vmagent
+  no_log: "{{ victoriametrics_cluster_no_log }}"
+  tags: targets
+

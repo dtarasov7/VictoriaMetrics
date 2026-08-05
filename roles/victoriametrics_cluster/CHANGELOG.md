@@ -2,10 +2,14 @@
 
 ## 1.2.0 — 2026-08-04
 
-- добавлена совместимость с inventory-переменными прежней роли Prometheus без изменения inventory;
-- генерация scrape-конфигурации и file SD перенесена в `vmagent`, alert/recording rules и Alertmanager — в `vmalert`;
+- добавлена переменная `victoriametrics_cluster_mode` с режимами `ha` и `single_host`, автоматическим выбором числа узлов и replication factor;
+- добавлен отдельный Molecule-сценарий одноузлового кластера;
+- примеры inventory переведены в формат INI; добавлен пример одноузлового кластера без отдельной переменной адреса узла;
+- каталог file SD переименован в `file_sd`; прежний каталог `file-sd` удаляется при выполнении роли;
+- добавлена генерация scrape-конфигурации и file SD из переменных `victoriametrics_scrape_configs`, `victoriametrics_targets` и `victoriametrics_static_targets_files`;
+- добавлена генерация и копирование alert/recording rules из переменных `victoriametrics_alert_rules`, `victoriametrics_records`, `victoriametrics_alert_rules_files` и `victoriametrics_records_files`;
 - добавлена проверка сгенерированной конфигурации и всех файлов правил;
-- Molecule проверяет старые `prometheus_*` переменные, шаблоны targets и готовые rule-файлы.
+- Molecule проверяет inventory-переменные, шаблоны targets и готовые rule-файлы.
 
 ## 1.1.1 — 2026-08-03
 
