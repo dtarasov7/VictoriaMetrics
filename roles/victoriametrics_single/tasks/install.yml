@@ -44,6 +44,14 @@
     - victoriametrics_single_versionlock_enabled | bool
     - item not in victoriametrics_single_versionlock_list.stdout
 
+- name: install.yml - Remove legacy file SD directory
+  ansible.builtin.file:
+    path: "{{ victoriametrics_single_vmagent_config_dir }}/file-sd"
+    state: absent
+  when: >-
+    (victoriametrics_single_vmagent_file_sd_dir | regex_replace('/+$', '')) !=
+    ((victoriametrics_single_vmagent_config_dir | regex_replace('/+$', '')) + '/file-sd')
+
 - name: install.yml - Create managed directories
   ansible.builtin.file:
     path: "{{ item.path }}"

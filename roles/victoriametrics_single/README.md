@@ -26,7 +26,7 @@
 ├── vmagent/
 │   ├── vmagent.yml
 │   ├── scrape.d/
-│   └── file-sd/
+│   └── file_sd/
 └── vmalert/
     └── rules/
         ├── recording/
@@ -55,7 +55,7 @@
 | `victoriametrics_single_systemd_dir` | `/etc/systemd/system` | Каталог unit-файлов |
 | `victoriametrics_single_logrotate_file` | `/etc/logrotate.d/victoriametrics-single` | Конфигурация logrotate |
 | `victoriametrics_single_vmagent_config_dir`, `victoriametrics_single_vmagent_config_file` | `vmagent/`, `vmagent/vmagent.yml` | Конфигурация vmagent |
-| `victoriametrics_single_vmagent_scrape_config_dir`, `victoriametrics_single_vmagent_file_sd_dir` | `scrape.d`, `file-sd` | Дополнительные scrape jobs и file SD |
+| `victoriametrics_single_vmagent_scrape_config_dir`, `victoriametrics_single_vmagent_file_sd_dir` | `scrape.d`, `file_sd` | Дополнительные scrape jobs и file SD; прежний каталог `file-sd` удаляется |
 | `victoriametrics_single_vmalert_config_dir`, `victoriametrics_single_vmalert_rules_dir` | `vmalert`, `vmalert/rules` | Конфигурация правил |
 | `victoriametrics_single_vmalert_recording_rules_dir`, `victoriametrics_single_vmalert_alert_rules_dir` | `recording`, `alerts` | Recording и alerting rules |
 | `victoriametrics_single_*_binary` | `/usr/bin/...` | Пути `victoria-metrics`, `vmauth`, `vmagent`, `vmalert` |
@@ -95,45 +95,38 @@
 | `victoriametrics_single_certificate_items`, `victoriametrics_single_certificates` | вычисляются | Подготовленное содержимое сертификатов |
 | `victoriametrics_single_*_tls_server_name` | inventory hostname | TLS ServerName для vmagent/vmalert |
 
-## Совместимость с inventory роли Prometheus
+## Конфигурация vmagent и vmalert из inventory
 
-Совместимость включена по умолчанию (`victoriametrics_single_prometheus_compatibility_enabled: true`). Роль читает прежние переменные `prometheus_*`, поэтому переносить scrape targets и rules в новый формат inventory не требуется:
+Роль обрабатывает следующие общие переменные. Они имеют одинаковые имена для cluster и single-node ролей:
 
-| Переменная прежней роли | Результат в VictoriaMetrics |
-|---|---|
-| `prometheus_global` | секция `global` в `vmagent.yml`; `evaluation_interval` преобразуется во флаг `vmalert` |
-| `prometheus_external_labels` | external labels для `vmagent` и `vmalert` |
-| `prometheus_scrape_configs` | scrape jobs в `vmagent.yml` |
-| `prometheus_targets` | файлы `<имя>.yml` в `vmagent/file-sd` |
-| `prometheus_static_targets_files` | шаблоны с Ansible controller, отрисованные в `vmagent/file-sd` |
-| `prometheus_auto_remove_config` | резервное копирование в `.bkp` и удаление неуправляемых `*.yml` из file SD |
-| `prometheus_alert_rules` | `vmalert/rules/alerts/ansible_managed.rules` |
-| `prometheus_records` | `vmalert/rules/recording/ansible_managed.records` |
-| `prometheus_alert_rules_files` | готовые alert rules с controller в каталог alerts |
-| `prometheus_record_rules_files` или `prometheus_records_files` | готовые recording rules с controller в каталог recording |
-| `prometheus_alertmanager_config`, `prometheus_alert_relabel_configs` | notifier-конфигурация `vmalert` |
+| Переменная | По умолчанию | Результат |
+|---|---:|---|
+| `victoriametrics_scrape_configs` | `[]` | scrape jobs в `vmagent.yml` |
+| `victoriametrics_targets` | `{}` | файлы `<имя>.yml` в `vmagent/file_sd` |
+| `victoriametrics_static_targets_files` | `[]` | шаблоны с Ansible controller, отрисованные в `vmagent/file_sd` |
+| `victoriametrics_alert_rules` | `[]` | `vmalert/rules/alerts/ansible_managed.rules` |
+| `victoriametrics_records` | `[]` | `vmalert/rules/recording/ansible_managed.records` |
+| `victoriametrics_alert_rules_files` | `[]` | готовые alert rules с controller, скопированные в каталог alerts |
+| `victoriametrics_records_files` | `[]` | готовые recording rules с controller, скопированные в каталог recording |
 
-Ссылки на старые `{{ prometheus_config_dir }}/file_sd` и `{{ prometheus_config_dir }}/ssl` в scrape-конфигурации автоматически заменяются путями роли. Если задан непустой `victoriametrics_single_vmalert_notifier_urls`, он имеет приоритет над совместимой Alertmanager-конфигурацией.
+Значения `victoriametrics_scrape_configs` записываются как есть, поэтому пути к file SD в них должны указывать на `victoriametrics_single_vmagent_file_sd_dir`. При пустом списке роль создаёт стандартный job `file-sd`, читающий все YAML/JSON-файлы из управляемого каталога. Конфигурация `vmagent` и каждый сгенерированный или скопированный файл правил проверяются соответствующим бинарником до перезапуска сервисов.
 
-`prometheus_remote_write`, `prometheus_remote_read`, `prometheus_web_config` и пользовательский `prometheus_config_file` намеренно не переносятся: запись/чтение и авторизация в этой архитектуре задаются через `vmauth` и флаги процессов. Конфигурация `vmagent` и каждый файл правил проверяются соответствующим бинарником до перезапуска сервисов.
+Если `victoriametrics_single_vmalert_notifier_urls` пуст, `vmalert` запускается с `-notifier.blackhole`; при наличии URL каждый из них передаётся через `-notifier.url`.
 
 ## Inventory и playbook
 
-```yaml
-all:
-  children:
-    victoriametrics_single:
-      hosts:
-        vm01:
-          ansible_host: 10.20.30.11
-      vars:
-        victoriametrics_single_package_version: "1.148.0-1"
-        victoriametrics_single_password_grafana: "{{ vault_vm_grafana_password }}"
-        victoriametrics_single_password_prometheus: "{{ vault_vm_prometheus_password }}"
-        victoriametrics_single_password_vmalert: "{{ vault_vm_vmalert_password }}"
-        victoriametrics_single_password_backend: "{{ vault_vm_backend_password }}"
-        victoriametrics_single_vmalert_notifier_urls:
-          - "http://alertmanager.example.net:9093"
+`inventory.ini`:
+
+```ini
+[victoriametrics_single]
+vm01 ansible_host=10.20.30.11
+
+[victoriametrics_single:vars]
+victoriametrics_single_package_version=1.148.0-1
+victoriametrics_single_password_grafana={{ vault_vm_grafana_password }}
+victoriametrics_single_password_prometheus={{ vault_vm_prometheus_password }}
+victoriametrics_single_password_vmalert={{ vault_vm_vmalert_password }}
+victoriametrics_single_password_backend={{ vault_vm_backend_password }}
 ```
 
 ```yaml
@@ -145,7 +138,7 @@ all:
     - role: victoriametrics_single
 ```
 
-Для HashiCorp Vault используйте lookup-примеры в `defaults/main.yml`. Переключение между inventory/Ansible Vault и HashiCorp Vault выполняется только переменными.
+Переменные `vault_vm_*` должны быть определены в зашифрованном Ansible Vault-файле, например в `group_vars/victoriametrics_single/vault.yml`. Для HashiCorp Vault используйте lookup-примеры в `defaults/main.yml`. Переключение между Ansible Vault и HashiCorp Vault выполняется только переменными.
 
 ## Доступ
 
@@ -159,7 +152,7 @@ all:
 
 Теги: `pre-req`, `user`, `install`, `ssl`/`certs`, `config`, а также opt-in `never,clean`. Clean удаляет сервисы, пакеты и все управляемые данные роли.
 
-Molecule поднимает systemd-контейнер, проверяет идемпотентность, четыре сервиса, запрет прямого GUI-доступа, генерацию file SD и rules из прежних `prometheus_*` переменных и controller-файлов, запись/чтение через `vmauth` и полный цикл recording rule `vmalert`.
+Molecule поднимает systemd-контейнер, проверяет идемпотентность, четыре сервиса, запрет прямого GUI-доступа, обработку `victoriametrics_*` переменных и controller-файлов, запись/чтение через `vmauth` и полный цикл recording rule `vmalert`.
 
 ```bash
 cd roles/victoriametrics_single

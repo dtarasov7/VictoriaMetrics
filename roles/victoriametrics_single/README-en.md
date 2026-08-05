@@ -11,13 +11,13 @@ The role creates:
 ├── vmagent/
 │   ├── vmagent.yml
 │   ├── scrape.d/
-│   └── file-sd/
+│   └── file_sd/
 └── vmalert/rules/
     ├── recording/
     └── alerts/
 ```
 
-`vmagent.yml` loads YAML scrape jobs from `scrape.d` and YAML/JSON file-SD targets from `file-sd`. `vmalert` reads YAML rules from both rule directories and uses `vmauth` for datasource queries, remote read, and recording-rule remote write.
+`vmagent.yml` loads YAML scrape jobs from `scrape.d` and YAML/JSON file-SD targets from `file_sd`. `vmalert` reads YAML rules from both rule directories and uses `vmauth` for datasource queries, remote read, and recording-rule remote write. The legacy `file-sd` directory is removed when the role runs.
 
 ## Requirements and variables
 
@@ -47,41 +47,41 @@ All variables use the `victoriametrics_single_` prefix. They are documented by c
 | `https`, `hashi_vault_path`, `hashi_vault_path_root`, `hashi_vault_path_certificates` | TLS mode and Vault selection |
 | `certfile`, `cerkeyfile`, `cacertfile`, `local_certs_path`, `certificate_items`, `certificates` | TLS file names, local source, and prepared content |
 
-## Compatibility with the previous Prometheus inventory
+## Inventory-driven vmagent and vmalert configuration
 
-Compatibility is enabled by default with `victoriametrics_single_prometheus_compatibility_enabled`. The role consumes the existing `prometheus_*` variables, so scrape targets and rules do not have to be converted to a new inventory format:
+The role processes the following common variables. Their names are identical for the cluster and single-node roles:
 
-| Previous role variable | VictoriaMetrics result |
-|---|---|
-| `prometheus_global` | `vmagent.yml` global settings; `evaluation_interval` becomes a vmalert flag |
-| `prometheus_external_labels` | vmagent and vmalert external labels |
-| `prometheus_scrape_configs` | scrape jobs in `vmagent.yml` |
-| `prometheus_targets` | `<name>.yml` files in `vmagent/file-sd` |
-| `prometheus_static_targets_files` | controller-side templates rendered into `vmagent/file-sd` |
-| `prometheus_auto_remove_config` | backup to `.bkp` and removal of unmanaged file-SD YAML files |
-| `prometheus_alert_rules`, `prometheus_records` | generated alert and recording rule files |
-| `prometheus_alert_rules_files` | controller-side alert rule files copied into the alerts directory |
-| `prometheus_record_rules_files` or `prometheus_records_files` | controller-side recording rule files copied into the recording directory |
-| `prometheus_alertmanager_config`, `prometheus_alert_relabel_configs` | vmalert notifier configuration |
+| Variable | Default | Result |
+|---|---:|---|
+| `victoriametrics_scrape_configs` | `[]` | scrape jobs in `vmagent.yml` |
+| `victoriametrics_targets` | `{}` | `<name>.yml` files in `vmagent/file_sd` |
+| `victoriametrics_static_targets_files` | `[]` | controller-side templates rendered into `vmagent/file_sd` |
+| `victoriametrics_alert_rules` | `[]` | `vmalert/rules/alerts/ansible_managed.rules` |
+| `victoriametrics_records` | `[]` | `vmalert/rules/recording/ansible_managed.records` |
+| `victoriametrics_alert_rules_files` | `[]` | controller-side alert rule files copied into the alerts directory |
+| `victoriametrics_records_files` | `[]` | controller-side recording rule files copied into the recording directory |
 
-Legacy `{{ prometheus_config_dir }}/file_sd` and `{{ prometheus_config_dir }}/ssl` references in scrape jobs are rewritten to the role paths. Non-empty `victoriametrics_single_vmalert_notifier_urls` takes precedence over the compatibility notifier configuration.
+Values from `victoriametrics_scrape_configs` are written unchanged, so file-SD paths must point to `victoriametrics_single_vmagent_file_sd_dir`. When the list is empty, the role creates a default `file-sd` job that loads every YAML/JSON file from the managed directory. vmagent configuration and every generated or copied rule file are validated before services restart.
 
-`prometheus_remote_write`, `prometheus_remote_read`, `prometheus_web_config`, and a custom `prometheus_config_file` are intentionally not copied: this architecture manages read/write routing and authentication through vmauth and process flags. vmagent configuration and every rule file are validated before services restart.
+When `victoriametrics_single_vmalert_notifier_urls` is empty, vmalert starts with `-notifier.blackhole`; otherwise each URL is passed through `-notifier.url`.
 
 ## Inventory and playbook
 
-```yaml
-all:
-  children:
-    victoriametrics_single:
-      hosts:
-        vm01: {ansible_host: 10.20.30.11}
-      vars:
-        victoriametrics_single_password_grafana: "{{ vault_vm_grafana_password }}"
-        victoriametrics_single_password_prometheus: "{{ vault_vm_prometheus_password }}"
-        victoriametrics_single_password_vmalert: "{{ vault_vm_vmalert_password }}"
-        victoriametrics_single_password_backend: "{{ vault_vm_backend_password }}"
+`inventory.ini`:
+
+```ini
+[victoriametrics_single]
+vm01 ansible_host=10.20.30.11
+
+[victoriametrics_single:vars]
+victoriametrics_single_package_version=1.148.0-1
+victoriametrics_single_password_grafana={{ vault_vm_grafana_password }}
+victoriametrics_single_password_prometheus={{ vault_vm_prometheus_password }}
+victoriametrics_single_password_vmalert={{ vault_vm_vmalert_password }}
+victoriametrics_single_password_backend={{ vault_vm_backend_password }}
 ```
+
+The `vault_vm_*` variables must be defined in an encrypted Ansible Vault file, such as `group_vars/victoriametrics_single/vault.yml`.
 
 ```yaml
 ---
@@ -94,7 +94,7 @@ all:
 
 VMUI is available at `/vmui/`, vmagent at `/vmagent/`, and vmalert at `/vmalert/` through vmauth with the Grafana account. Prometheus writes to `/api/v1/write` with the Prometheus account.
 
-Tags are `pre-req`, `user`, `install`, `ssl`/`certs`, `config`, and the opt-in `never,clean` cleanup. The Docker Molecule scenario verifies idempotence, services, protected direct GUI access, generation of file SD and rules from legacy `prometheus_*` variables and controller files, write/read, directories, and a recording rule evaluated and persisted through vmauth.
+Tags are `pre-req`, `user`, `install`, `ssl`/`certs`, `config`, and the opt-in `never,clean` cleanup. The Docker Molecule scenario verifies idempotence, services, protected direct GUI access, processing of `victoriametrics_*` variables and controller files, write/read, directories, and a recording rule evaluated and persisted through vmauth.
 
 ```bash
 cd roles/victoriametrics_single

@@ -1,0 +1,63 @@
+@startuml
+title VictoriaMetrics Cluster - Logical Architecture
+
+left to right direction
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam defaultTextAlignment center
+
+actor "Grafana users" as grafana
+component "Prometheus / remote-write clients" as prometheus
+cloud "Scrape targets" as targets
+component "Alertmanager" as alertmanager
+
+package "VictoriaMetrics cluster\n(ha or single_host mode)" {
+  component "vmauth\nAuthentication, authorization,\npath routing and load balancing" as vmauth
+  component "vmagent\nMetric scraping and buffering" as vmagent
+  component "vminsert\nWrite path" as vminsert
+  component "vmselect\nRead and query path" as vmselect
+  database "vmstorage\nPersistent metric storage" as vmstorage
+  component "vmalert\nAlerting and recording rules" as vmalert
+
+  folder "/etc/victoriametrics/vmagent" as agent_config {
+    file "vmagent.yml" as vmagent_yml
+    folder "scrape.d" as scrape_dir
+    folder "file_sd" as file_sd_dir
+  }
+
+  folder "/etc/victoriametrics/vmalert/rules" as alert_config {
+    folder "recording" as recording_dir
+    folder "alerts" as alerts_dir
+  }
+}
+
+grafana --> vmauth : Queries and GUI access\nBasic Auth: grafana
+prometheus --> vmauth : Remote write\nBasic Auth: prometheus
+targets --> vmagent : Prometheus scrape
+vmagent --> vmauth : Remote write\nBasic Auth: prometheus
+
+vmauth --> vminsert : Write requests
+vmauth --> vmselect : Query and remote-read requests
+vmauth --> vmagent : Proxied vmagent GUI
+vmauth --> vmalert : Proxied vmalert GUI
+
+vminsert --> vmstorage : Distribute writes\nreplicationFactor=2 in ha\nreplicationFactor=1 in single_host
+vmselect --> vmstorage : Distributed reads
+
+vmagent_yml --> vmagent
+scrape_dir --> vmagent
+file_sd_dir --> vmagent
+recording_dir --> vmalert
+alerts_dir --> vmalert
+
+vmalert --> vmauth : Queries, remote read and\nrecording-rule remote write\nBasic Auth: vmalert
+vmalert --> alertmanager : Alert notifications
+
+note right of vmauth
+  Public clients access only vmauth.
+  Backend HTTP interfaces use separate
+  internal Basic Auth credentials.
+end note
+
+@enduml

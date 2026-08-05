@@ -1,0 +1,50 @@
+@startuml
+title VictoriaMetrics Cluster - Single-Host Network
+
+left to right direction
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam defaultTextAlignment center
+
+cloud "Client network" as clients {
+  component "Grafana" as grafana
+  component "Prometheus\nremote write" as prometheus
+}
+component "Public endpoint\n(optional reverse proxy or DNS)" as public_endpoint
+cloud "Scrape targets" as targets
+component "Alertmanager" as alertmanager
+
+node "Single VictoriaMetrics VM\nOne IP address\nmode: single_host, replicationFactor=1" as host {
+  component "vmauth\nTCP 8427: public API\n127.0.0.1:8426: internal" as vmauth
+  component "vmagent\nTCP 8429" as vmagent
+  component "vmalert\nTCP 8880" as vmalert
+  component "vminsert\nTCP 8480" as vminsert
+  component "vmselect\nTCP 8481" as vmselect
+  database "vmstorage\nHTTP TCP 8482\nwrite TCP 8400\nread TCP 8401" as vmstorage
+}
+
+grafana --> public_endpoint : HTTPS / HTTP
+prometheus --> public_endpoint : HTTPS / HTTP remote write
+public_endpoint --> vmauth : TCP 8427
+
+targets --> vmagent : Prometheus scrape\ntarget-specific ports
+vmagent --> vmauth : Remote write\n127.0.0.1:8427
+vmalert --> vmauth : Query, remote read and write\n127.0.0.1:8427
+vmalert --> alertmanager : Notifications
+
+vmauth --> vmagent : GUI proxy\nhost address:8429
+vmauth --> vmalert : GUI proxy\nhost address:8880
+vmauth --> vminsert : Writes\nhost address:8480
+vmauth --> vmselect : Queries\nhost address:8481
+vminsert --> vmstorage : host address:8400
+vmselect --> vmstorage : host address:8401
+
+legend bottom
+  |= Exposure |= Ports |
+  | Public | TCP 8427 only; TLS may terminate at vmauth or a reverse proxy |
+  | Keep private | TCP 8400, 8401, 8429, 8480, 8481, 8482 and 8880 |
+  | Loopback only | vmauth internal endpoint TCP 8426 |
+  | Availability | All components share one failure domain; there is no host-level HA |
+endlegend
+
+@enduml

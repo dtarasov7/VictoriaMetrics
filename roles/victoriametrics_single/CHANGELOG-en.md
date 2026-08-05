@@ -2,10 +2,11 @@
 
 ## 1.1.0 — 2026-08-04
 
-- added unchanged-inventory compatibility with the previous Prometheus role variables;
-- mapped scrape configuration and file SD to vmagent, and alert/recording rules and Alertmanager settings to vmalert;
+- renamed the file-SD directory to `file_sd`; the legacy `file-sd` directory is removed when the role runs;
+- added scrape configuration and file-SD generation from `victoriametrics_scrape_configs`, `victoriametrics_targets`, and `victoriametrics_static_targets_files`;
+- added alert and recording rule generation/copying from `victoriametrics_alert_rules`, `victoriametrics_records`, `victoriametrics_alert_rules_files`, and `victoriametrics_records_files`;
 - added validation for generated configuration and every rule file;
-- extended Molecule coverage for legacy `prometheus_*` variables, target templates, and copied rule files.
+- extended Molecule coverage for inventory variables, target templates, and copied rule files.
 
 ## 1.0.1 — 2026-08-03
 

@@ -1,0 +1,63 @@
+@startuml
+title Кластер VictoriaMetrics — логическая архитектура
+
+left to right direction
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam defaultTextAlignment center
+
+actor "Пользователи Grafana" as grafana
+component "Prometheus / клиенты remote write" as prometheus
+cloud "Цели сбора метрик" as targets
+component "Alertmanager" as alertmanager
+
+package "Кластер VictoriaMetrics\n(режим ha или single_host)" {
+  component "vmauth\nАутентификация, авторизация,\nмаршрутизация и балансировка" as vmauth
+  component "vmagent\nСбор и буферизация метрик" as vmagent
+  component "vminsert\nКонтур записи" as vminsert
+  component "vmselect\nКонтур чтения и запросов" as vmselect
+  database "vmstorage\nПостоянное хранилище метрик" as vmstorage
+  component "vmalert\nАлерты и recording rules" as vmalert
+
+  folder "/etc/victoriametrics/vmagent" as agent_config {
+    file "vmagent.yml" as vmagent_yml
+    folder "scrape.d" as scrape_dir
+    folder "file_sd" as file_sd_dir
+  }
+
+  folder "/etc/victoriametrics/vmalert/rules" as alert_config {
+    folder "recording" as recording_dir
+    folder "alerts" as alerts_dir
+  }
+}
+
+grafana --> vmauth : Запросы и доступ к GUI\nBasic Auth: grafana
+prometheus --> vmauth : Remote write\nBasic Auth: prometheus
+targets --> vmagent : Сбор метрик Prometheus
+vmagent --> vmauth : Remote write\nBasic Auth: prometheus
+
+vmauth --> vminsert : Запросы записи
+vmauth --> vmselect : Запросы чтения и remote read
+vmauth --> vmagent : Проксированный GUI vmagent
+vmauth --> vmalert : Проксированный GUI vmalert
+
+vminsert --> vmstorage : Распределение записи\nreplicationFactor=2 в ha\nreplicationFactor=1 в single_host
+vmselect --> vmstorage : Распределённое чтение
+
+vmagent_yml --> vmagent
+scrape_dir --> vmagent
+file_sd_dir --> vmagent
+recording_dir --> vmalert
+alerts_dir --> vmalert
+
+vmalert --> vmauth : Запросы, remote read и remote write\nрезультатов recording rules\nBasic Auth: vmalert
+vmalert --> alertmanager : Отправка уведомлений
+
+note right of vmauth
+  Внешние клиенты обращаются только к vmauth.
+  HTTP-интерфейсы backend-компонентов защищены
+  отдельной внутренней учётной записью Basic Auth.
+end note
+
+@enduml

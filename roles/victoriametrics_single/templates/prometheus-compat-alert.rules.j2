@@ -1,5 +1,0 @@
-# {{ ansible_managed }}
-groups:
-  - name: "ansible managed alert rules"
-    rules:
-{{ victoriametrics_single_prometheus_compat_alert_rules | to_nice_yaml(indent=2, sort_keys=False) | indent(6, true) }}

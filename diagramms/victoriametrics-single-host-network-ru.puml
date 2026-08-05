@@ -1,0 +1,50 @@
+@startuml
+title Кластер VictoriaMetrics — сеть одноузлового варианта
+
+left to right direction
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam defaultTextAlignment center
+
+cloud "Клиентская сеть" as clients {
+  component "Grafana" as grafana
+  component "Prometheus\nremote write" as prometheus
+}
+component "Внешняя точка входа\n(опционально reverse proxy или DNS)" as public_endpoint
+cloud "Цели сбора метрик" as targets
+component "Alertmanager" as alertmanager
+
+node "Одна ВМ VictoriaMetrics\nОдин IP-адрес\nрежим: single_host, replicationFactor=1" as host {
+  component "vmauth\nTCP 8427: внешний API\n127.0.0.1:8426: внутренний" as vmauth
+  component "vmagent\nTCP 8429" as vmagent
+  component "vmalert\nTCP 8880" as vmalert
+  component "vminsert\nTCP 8480" as vminsert
+  component "vmselect\nTCP 8481" as vmselect
+  database "vmstorage\nHTTP TCP 8482\nзапись TCP 8400\nчтение TCP 8401" as vmstorage
+}
+
+grafana --> public_endpoint : HTTPS / HTTP
+prometheus --> public_endpoint : HTTPS / HTTP remote write
+public_endpoint --> vmauth : TCP 8427
+
+targets --> vmagent : Сбор метрик Prometheus\nпорты зависят от целей
+vmagent --> vmauth : Remote write\n127.0.0.1:8427
+vmalert --> vmauth : Запросы, remote read и write\n127.0.0.1:8427
+vmalert --> alertmanager : Уведомления
+
+vmauth --> vmagent : Проксирование GUI\nадрес узла:8429
+vmauth --> vmalert : Проксирование GUI\nадрес узла:8880
+vmauth --> vminsert : Запись\nадрес узла:8480
+vmauth --> vmselect : Запросы\nадрес узла:8481
+vminsert --> vmstorage : адрес узла:8400
+vmselect --> vmstorage : адрес узла:8401
+
+legend bottom
+  |= Доступность |= Порты |
+  | Внешние | Только TCP 8427; TLS может завершаться на vmauth или reverse proxy |
+  | Оставить закрытыми | TCP 8400, 8401, 8429, 8480, 8481, 8482 и 8880 |
+  | Только loopback | Внутренний endpoint vmauth TCP 8426 |
+  | Отказоустойчивость | Все компоненты находятся в одном домене отказа; HA уровня узла нет |
+endlegend
+
+@enduml

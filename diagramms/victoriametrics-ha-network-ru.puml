@@ -1,0 +1,78 @@
+@startuml
+title Кластер VictoriaMetrics — сеть HA-кластера из трёх узлов
+
+top to bottom direction
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam defaultTextAlignment center
+
+cloud "Клиентская сеть" as clients {
+  component "Grafana" as grafana
+  component "Prometheus\nremote write" as prometheus
+}
+component "Внешний балансировщик L4/L7\nили DNS" as load_balancer
+
+node "ВМ 1\nОдин IP-адрес: IP_1" as node1 {
+  component "vmauth\nTCP 8427: внешний API\n127.0.0.1:8426: внутренний" as auth1
+  component "HTTP backend-компоненты\nvmagent :8429\nvmalert :8880\nvminsert :8480\nvmselect :8481" as backend1
+  database "vmstorage\nHTTP :8482\nзапись :8400\nчтение :8401" as storage1
+}
+
+node "ВМ 2\nОдин IP-адрес: IP_2" as node2 {
+  component "vmauth\nTCP 8427: внешний API\n127.0.0.1:8426: внутренний" as auth2
+  component "HTTP backend-компоненты\nvmagent :8429\nvmalert :8880\nvminsert :8480\nvmselect :8481" as backend2
+  database "vmstorage\nHTTP :8482\nзапись :8400\nчтение :8401" as storage2
+}
+
+node "ВМ 3\nОдин IP-адрес: IP_3" as node3 {
+  component "vmauth\nTCP 8427: внешний API\n127.0.0.1:8426: внутренний" as auth3
+  component "HTTP backend-компоненты\nvmagent :8429\nvmalert :8880\nvminsert :8480\nvmselect :8481" as backend3
+  database "vmstorage\nHTTP :8482\nзапись :8400\nчтение :8401" as storage3
+}
+
+grafana --> load_balancer : HTTPS / HTTP
+prometheus --> load_balancer : HTTPS / HTTP remote write
+load_balancer --> auth1 : TCP 8427
+load_balancer --> auth2 : TCP 8427
+load_balancer --> auth3 : TCP 8427
+
+auth1 -[#blue]-> backend1 : HTTP 8429, 8880,\n8480, 8481
+auth1 -[#blue]-> backend2
+auth1 -[#blue]-> backend3
+auth2 -[#blue]-> backend1
+auth2 -[#blue]-> backend2 : HTTP 8429, 8880,\n8480, 8481
+auth2 -[#blue]-> backend3
+auth3 -[#blue]-> backend1
+auth3 -[#blue]-> backend2
+auth3 -[#blue]-> backend3 : HTTP 8429, 8880,\n8480, 8481
+
+backend1 -[#purple]-> auth1 : Локальные vmagent/vmalert\n127.0.0.1:8427
+backend2 -[#purple]-> auth2 : Локальные vmagent/vmalert\n127.0.0.1:8427
+backend3 -[#purple]-> auth3 : Локальные vmagent/vmalert\n127.0.0.1:8427
+
+backend1 -[#green]-> storage1 : vminsert 8400\nvmselect 8401
+backend1 -[#green]-> storage2
+backend1 -[#green]-> storage3
+backend2 -[#green]-> storage1
+backend2 -[#green]-> storage2 : vminsert 8400\nvmselect 8401
+backend2 -[#green]-> storage3
+backend3 -[#green]-> storage1
+backend3 -[#green]-> storage2
+backend3 -[#green]-> storage3 : vminsert 8400\nvmselect 8401
+
+note bottom of load_balancer
+  Все межузловые соединения используют IP_1, IP_2 и IP_3.
+  Дополнительные backend-сети или сети хранения не требуются.
+end note
+
+legend bottom
+  |= Поток |= Соединения через IP-адреса виртуальных машин |
+  | Внешняя точка входа | TCP 8427 к vmauth на всех трёх ВМ |
+  | Синий | Каждый vmauth балансирует запросы по HTTP backend-компонентам всех трёх ВМ |
+  | Зелёный | Каждый vminsert/vmselect подключается к vmstorage на всех трёх ВМ |
+  | Фиолетовый | Локальные vmagent и vmalert используют локальный vmauth TCP 8427 |
+  | Оставить закрытыми | TCP 8400, 8401, 8429, 8480, 8481, 8482 и 8880 |
+  | Только loopback | Внутренний endpoint vmauth TCP 8426 |
+endlegend
+
+@enduml
