@@ -47,9 +47,22 @@
       loop_control:
         label: "{{ item.item }}"
 
+    - name: verify.yml - Read the vmagent scrape configuration
+      ansible.builtin.slurp:
+        src: /etc/victoriametrics/vmagent/vmagent.yml
+      register: victoriametrics_single_host_vmagent_config
+
+    - name: verify.yml - Assert the cluster label and vmauth TLS scrape settings
+      ansible.builtin.assert:
+        that:
+          - "'cluster: \"molecule-single-host\"' in (victoriametrics_single_host_vmagent_config.content | b64decode)"
+          - "'scheme: \"https\"' in (victoriametrics_single_host_vmagent_config.content | b64decode)"
+          - "'ca_file: \"/etc/victoriametrics/ssl/root.cer\"' in (victoriametrics_single_host_vmagent_config.content | b64decode)"
+          - "'server_name: \"vm-cluster-single\"' in (victoriametrics_single_host_vmagent_config.content | b64decode)"
+
     - name: verify.yml - Write a sample through vmauth and vminsert
       ansible.builtin.uri:
-        url: "http://127.0.0.1:8427/api/v1/import/prometheus"
+        url: "https://127.0.0.1:8427/api/v1/import/prometheus"
         method: POST
         user: prometheus
         password: "{{ victoriametrics_cluster_password_prometheus }}"
@@ -58,22 +71,43 @@
         body: "molecule_single_host_metric 42\n"
         headers:
           Content-Type: text/plain
+        validate_certs: false
         status_code: 204
       no_log: true
 
     - name: verify.yml - Read the sample through vmauth and vmselect
       ansible.builtin.uri:
-        url: "http://127.0.0.1:8427/api/v1/query?query=molecule_single_host_metric"
+        url: "https://127.0.0.1:8427/api/v1/query?query=molecule_single_host_metric"
         user: grafana
         password: "{{ victoriametrics_cluster_password_grafana }}"
         force_basic_auth: true
         return_content: true
+        validate_certs: false
         status_code: 200
       register: victoriametrics_single_host_query
       until:
         - victoriametrics_single_host_query.json.status == 'success'
         - victoriametrics_single_host_query.json.data.result | length > 0
         - victoriametrics_single_host_query.json.data.result[0].value[1] == '42'
+      retries: 12
+      delay: 5
+      no_log: true
+
+    - name: verify.yml - Read the vmauth scrape status written by vmagent
+      ansible.builtin.uri:
+        url: >-
+          https://127.0.0.1:8427/api/v1/query?query=up%7Bjob%3D%22vmauth%2Fvm-cluster-single%22%7D
+        user: grafana
+        password: "{{ victoriametrics_cluster_password_grafana }}"
+        force_basic_auth: true
+        return_content: true
+        validate_certs: false
+        status_code: 200
+      register: victoriametrics_single_host_vmauth_scrape
+      until:
+        - victoriametrics_single_host_vmauth_scrape.json.status == 'success'
+        - victoriametrics_single_host_vmauth_scrape.json.data.result | length > 0
+        - victoriametrics_single_host_vmauth_scrape.json.data.result[0].value[1] == '1'
       retries: 12
       delay: 5
       no_log: true

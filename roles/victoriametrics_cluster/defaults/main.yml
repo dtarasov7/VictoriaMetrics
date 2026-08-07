@@ -1,6 +1,7 @@
 ---
 # Cluster topology
 victoriametrics_cluster_group: "victoriametrics_cluster"
+victoriametrics_cluster_name: "victoriametrics_cluster"
 victoriametrics_cluster_mode: "ha"
 victoriametrics_cluster_required_nodes: >-
   {{ 1 if victoriametrics_cluster_mode == 'single_host' else 3 }}
@@ -85,11 +86,13 @@ victoriametrics_cluster_vmagent_file_sd_check_interval: "30s"
 victoriametrics_cluster_vmagent_remote_write_url: >-
   {{ 'https://' + inventory_hostname if victoriametrics_cluster_https else 'http://127.0.0.1' }}:{{ victoriametrics_cluster_vmauth_http_port }}/api/v1/write
 victoriametrics_cluster_vmagent_remote_write_tls_server_name: "{{ inventory_hostname }}"
+victoriametrics_cluster_vmauth_scrape_tls_server_name: "{{ inventory_hostname }}"
 
 # Inventory-driven vmagent scrape configuration and vmalert rules.
 victoriametrics_scrape_configs: []
 victoriametrics_targets: {}
 victoriametrics_static_targets_files: []
+victoriametrics_auto_remove_config: true
 victoriametrics_alert_rules: []
 victoriametrics_records: []
 victoriametrics_alert_rules_files: []
@@ -177,5 +180,7 @@ victoriametrics_cluster_certificate_items:
       {% else %}
       {{ lookup('file', victoriametrics_cluster_local_certs_path + victoriametrics_cluster_cerkeyfile, errors='ignore') }}
       {% endif %}
+# The SSL tasks consume this list. Keep it empty with TLS disabled so certificate
+# lookups, validation, and file deployment are skipped as a single operation.
 victoriametrics_cluster_certificates: >-
   {{ victoriametrics_cluster_certificate_items if victoriametrics_cluster_https else [] }}

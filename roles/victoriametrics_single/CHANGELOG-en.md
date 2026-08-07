@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 — 2026-08-07
+
+- added automatic `.bak` renaming for stale file-SD files based on the current `victoriametrics_targets` and `victoriametrics_static_targets_files` values;
+- added the shared `victoriametrics_auto_remove_config` inventory variable, enabled by default;
+- extended Molecule coverage for archiving stale file-SD files while preserving desired files.
+
 ## 1.1.0 — 2026-08-04
 
 - renamed the file-SD directory to `file_sd`; the legacy `file-sd` directory is removed when the role runs;

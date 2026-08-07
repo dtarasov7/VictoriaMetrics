@@ -121,6 +121,28 @@
           - "'MoleculeInventoryAlert' in (victoriametrics_single_verify_inventory_files.results[3].content | b64decode)"
           - "'molecule_inventory_record' in (victoriametrics_single_verify_inventory_files.results[4].content | b64decode)"
 
+    - name: verify.yml - Inspect obsolete and desired file SD backup paths
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/victoriametrics/vmagent/file_sd/obsolete-inventory.yml
+        - /etc/victoriametrics/vmagent/file_sd/obsolete-inventory.yml.bak
+        - /etc/victoriametrics/vmagent/file_sd/obsolete-static.yaml
+        - /etc/victoriametrics/vmagent/file_sd/obsolete-static.yaml.bak
+        - /etc/victoriametrics/vmagent/file_sd/molecule.yml.bak
+        - /etc/victoriametrics/vmagent/file_sd/molecule-template.yml.bak
+      register: victoriametrics_single_verify_file_sd_archives
+
+    - name: verify.yml - Assert obsolete file SD targets were archived by default
+      ansible.builtin.assert:
+        that:
+          - not victoriametrics_single_verify_file_sd_archives.results[0].stat.exists
+          - victoriametrics_single_verify_file_sd_archives.results[1].stat.isreg
+          - not victoriametrics_single_verify_file_sd_archives.results[2].stat.exists
+          - victoriametrics_single_verify_file_sd_archives.results[3].stat.isreg
+          - not victoriametrics_single_verify_file_sd_archives.results[4].stat.exists
+          - not victoriametrics_single_verify_file_sd_archives.results[5].stat.exists
+
     - name: verify.yml - Check copied custom rule files
       ansible.builtin.stat:
         path: "{{ item }}"

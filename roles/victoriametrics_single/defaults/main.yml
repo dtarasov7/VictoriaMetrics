@@ -72,6 +72,7 @@ victoriametrics_single_vmagent_remote_write_tls_server_name: "{{ inventory_hostn
 victoriametrics_scrape_configs: []
 victoriametrics_targets: {}
 victoriametrics_static_targets_files: []
+victoriametrics_auto_remove_config: true
 victoriametrics_alert_rules: []
 victoriametrics_records: []
 victoriametrics_alert_rules_files: []

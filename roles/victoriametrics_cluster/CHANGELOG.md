@@ -1,5 +1,17 @@
 # История изменений
 
+## 1.4.0 — 2026-08-07
+
+- добавлена отдельная переменная `victoriametrics_cluster_name` для метки `cluster`; `victoriametrics_cluster_group` теперь используется только для выбора inventory-группы;
+- scrape встроенных метрик `vmauth` переключается на HTTPS и проверяет сертификат через настроенные CA и TLS server name при `victoriametrics_cluster_https=true`;
+- Molecule проверяет независимое имя кластера и TLS-сбор метрик `vmauth`.
+
+## 1.3.0 — 2026-08-07
+
+- добавлено автоматическое переименование устаревших file SD-файлов в `.bak` по текущим `victoriametrics_targets` и `victoriametrics_static_targets_files`;
+- добавлена общая inventory-переменная `victoriametrics_auto_remove_config`, включённая по умолчанию;
+- Molecule проверяет стандартное архивирование, сохранение актуальных файлов и отключение операции на отдельном узле.
+
 ## 1.2.0 — 2026-08-04
 
 - добавлена переменная `victoriametrics_cluster_mode` с режимами `ha` и `single_host`, автоматическим выбором числа узлов и replication factor;

@@ -23,6 +23,73 @@
       {{ victoriametrics_single_recording_rule_sources + [item] }}
   with_fileglob: "{{ victoriametrics_records_files }}"
 
+- name: inventory-config.yml - Build the desired file SD filename list
+  ansible.builtin.set_fact:
+    victoriametrics_single_desired_file_sd_files: >-
+      {{
+        (
+          (
+            victoriametrics_targets.keys()
+            | map('string')
+            | map('regex_replace', '$', '.yml')
+            | list
+          )
+          +
+          (
+            victoriametrics_single_static_target_sources
+            | map('basename')
+            | map('regex_replace', '\.j2$', '')
+            | list
+          )
+        )
+        | unique
+        | list
+      }}
+  when: victoriametrics_auto_remove_config | bool
+  tags: targets
+
+- name: inventory-config.yml - Find deployed file SD targets
+  ansible.builtin.find:
+    paths: "{{ victoriametrics_single_vmagent_file_sd_dir }}"
+    file_type: file
+    recurse: false
+    patterns:
+      - "*.yml"
+      - "*.yaml"
+      - "*.json"
+  register: victoriametrics_single_deployed_file_sd_files
+  when: victoriametrics_auto_remove_config | bool
+  tags: targets
+
+- name: inventory-config.yml - Build the stale file SD filename list
+  ansible.builtin.set_fact:
+    victoriametrics_single_stale_file_sd_files: >-
+      {{
+        victoriametrics_single_deployed_file_sd_files.files
+        | map(attribute='path')
+        | map('basename')
+        | difference(victoriametrics_single_desired_file_sd_files)
+        | sort
+      }}
+  when: victoriametrics_auto_remove_config | bool
+  tags: targets
+
+- name: inventory-config.yml - Archive stale file SD targets
+  ansible.builtin.command:
+    argv:
+      - mv
+      - --force
+      - "--"
+      - "{{ victoriametrics_single_vmagent_file_sd_dir }}/{{ item }}"
+      - "{{ victoriametrics_single_vmagent_file_sd_dir }}/{{ item }}.bak"
+    removes: "{{ victoriametrics_single_vmagent_file_sd_dir }}/{{ item }}"
+  loop: "{{ victoriametrics_single_stale_file_sd_files }}"
+  loop_control:
+    label: "{{ item }}"
+  when: victoriametrics_auto_remove_config | bool
+  notify: victoriametrics_single restart vmagent
+  tags: targets
+
 - name: inventory-config.yml - Deploy alert rules generated from inventory
   ansible.builtin.template:
     src: "inventory-alert.rules.j2"
@@ -121,4 +188,3 @@
   notify: victoriametrics_single restart vmagent
   no_log: "{{ victoriametrics_single_no_log }}"
   tags: targets
-

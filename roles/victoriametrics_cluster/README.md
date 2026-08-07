@@ -44,6 +44,7 @@
 | Переменная | По умолчанию | Назначение |
 |---|---:|---|
 | `victoriametrics_cluster_group` | `victoriametrics_cluster` | Inventory-группа кластера |
+| `victoriametrics_cluster_name` | `victoriametrics_cluster` | Значение метки `cluster` у метрик встроенных scrape jobs |
 | `victoriametrics_cluster_mode` | `ha` | Режим топологии: `ha` или `single_host` |
 | `victoriametrics_cluster_required_nodes` | вычисляется | `3` для `ha`, `1` для `single_host`; отдельно не переопределяется |
 | `victoriametrics_cluster_replication_factor` | вычисляется | `2` для `ha`, `1` для `single_host`; отдельно не переопределяется |
@@ -97,7 +98,7 @@
 | `victoriametrics_cluster_vmagent_config_check_interval`, `victoriametrics_cluster_vmagent_file_sd_check_interval` | Интервалы перезагрузки scrape-конфигурации и file SD |
 | `victoriametrics_cluster_vmauth_url`, `victoriametrics_cluster_vmalert_datasource_url`, `victoriametrics_cluster_vmalert_remote_read_url`, `victoriametrics_cluster_vmalert_remote_write_url` | Подключения vmalert через vmauth |
 | `victoriametrics_cluster_vmalert_config_check_interval`, `victoriametrics_cluster_vmalert_rule_patterns`, `victoriametrics_cluster_vmalert_notifier_urls` | Перезагрузка, glob-пути правил и Alertmanager endpoints |
-| `victoriametrics_cluster_vmagent_remote_write_tls_server_name`, `victoriametrics_cluster_vmalert_tls_server_name` | TLS ServerName внутренних клиентов |
+| `victoriametrics_cluster_vmagent_remote_write_tls_server_name`, `victoriametrics_cluster_vmauth_scrape_tls_server_name`, `victoriametrics_cluster_vmalert_tls_server_name` | TLS ServerName внутренних клиентов и scrape job `vmauth` |
 | `victoriametrics_cluster_backend_password_file`, `victoriametrics_cluster_vmagent_remote_write_password_file`, `victoriametrics_cluster_vmalert_password_file` | Файлы паролей процессов |
 | `victoriametrics_cluster_hashi_vault_path_password` | Базовый Vault path для паролей |
 | `victoriametrics_cluster_hashi_vault_path_root`, `victoriametrics_cluster_hashi_vault_path_certificates` | Vault paths корневого и узлового сертификатов |
@@ -113,12 +114,15 @@
 | `victoriametrics_scrape_configs` | `[]` | scrape jobs в `vmagent.yml` |
 | `victoriametrics_targets` | `{}` | файлы `<имя>.yml` в `vmagent/file_sd` |
 | `victoriametrics_static_targets_files` | `[]` | шаблоны с Ansible controller, отрисованные в `vmagent/file_sd` |
+| `victoriametrics_auto_remove_config` | `true` | переименовывать отсутствующие в текущей конфигурации file SD-файлы в `<имя>.bak` |
 | `victoriametrics_alert_rules` | `[]` | `vmalert/rules/alerts/ansible_managed.rules` |
 | `victoriametrics_records` | `[]` | `vmalert/rules/recording/ansible_managed.records` |
 | `victoriametrics_alert_rules_files` | `[]` | готовые alert rules с controller, скопированные в каталог alerts |
 | `victoriametrics_records_files` | `[]` | готовые recording rules с controller, скопированные в каталог recording |
 
 Значения `victoriametrics_scrape_configs` записываются как есть, поэтому пути к file SD в них должны указывать на `victoriametrics_cluster_vmagent_file_sd_dir`. При пустом списке роль создаёт стандартный job `file-sd`, читающий все YAML/JSON-файлы из управляемого каталога. Конфигурация `vmagent` и каждый сгенерированный или скопированный файл правил проверяются соответствующим бинарником до перезапуска сервисов.
+
+При `victoriametrics_auto_remove_config=true` роль перед развёртыванием targets сравнивает активные `*.yml`, `*.yaml` и `*.json` в `file_sd` с именами из `victoriametrics_targets` и текущего набора файлов `victoriametrics_static_targets_files`. Файлы, которых больше нет в этих источниках, переименовываются в `<исходное-имя>.bak` и перестают загружаться `vmagent`. Существующие `.bak`-файлы не обрабатываются. Значение `false` полностью отключает эту операцию.
 
 Если `victoriametrics_cluster_vmalert_notifier_urls` пуст, `vmalert` запускается с `-notifier.blackhole`; при наличии URL каждый из них передаётся через `-notifier.url`.
 
@@ -136,6 +140,8 @@ vm03 ansible_host=10.20.30.13
 
 [victoriametrics_cluster:vars]
 victoriametrics_cluster_mode=ha
+victoriametrics_cluster_name=production
+victoriametrics_auto_remove_config=true
 victoriametrics_cluster_packages=["victoria-metrics-cluster-redos7"]
 victoriametrics_cluster_package_version=1.148.0-1
 victoriametrics_cluster_password_grafana={{ vault_vm_grafana_password }}
@@ -154,6 +160,8 @@ vm01 ansible_host=10.20.30.11
 
 [victoriametrics_cluster:vars]
 victoriametrics_cluster_mode=single_host
+victoriametrics_cluster_name=development
+victoriametrics_auto_remove_config=true
 victoriametrics_cluster_packages=["victoria-metrics-cluster-redos7"]
 victoriametrics_cluster_package_version=1.148.0-1
 victoriametrics_cluster_password_grafana={{ vault_vm_grafana_password }}
@@ -199,8 +207,11 @@ remote_write:
 - пустой `victoriametrics_cluster_hashi_vault_path` — файлы читаются с Ansible controller из `victoriametrics_cluster_local_certs_path`;
 - непустой path — содержимое читается lookup-плагином `hashi_vault`.
 
-Имена файлов задаются `victoriametrics_cluster_cacertfile`, `victoriametrics_cluster_certfile` и `victoriametrics_cluster_cerkeyfile`.
-Сертификат каждого узла должен содержать его inventory hostname в SAN; при необходимости имя проверки для локального `vmagent` задаётся `victoriametrics_cluster_vmagent_remote_write_tls_server_name`.
+Имена файлов задаются `victoriametrics_cluster_cacertfile`, `victoriametrics_cluster_certfile` и `victoriametrics_cluster_cerkeyfile`. Встроенный scrape job `vmauth` автоматически переключается на HTTPS, использует установленный CA и проверяет имя из `victoriametrics_cluster_vmauth_scrape_tls_server_name`.
+
+Сертификат каждого узла должен содержать его inventory hostname в SAN; при необходимости имена проверки для локального `vmagent` задаются `victoriametrics_cluster_vmagent_remote_write_tls_server_name` и `victoriametrics_cluster_vmauth_scrape_tls_server_name`.
+
+`victoriametrics_cluster_certificate_items` описывает три подготовленных TLS-файла. `victoriametrics_cluster_certificates` возвращает этот список только при включённом HTTPS, а иначе `[]`, чтобы задачи проверки и установки сертификатов не выполняли lookup и не обрабатывали TLS-файлы. Обычно обе переменные переопределять не требуется.
 
 `serial: 1` в playbook обязателен для последовательного обновления узлов без одновременного перезапуска всех экземпляров одного компонента.
 
@@ -215,7 +226,7 @@ remote_write:
 
 ## Molecule
 
-Сценарий `molecule/default` проверяет режим `ha` на трёх systemd-контейнерах: идемпотентность, шесть сервисов, защиту прямых GUI, обработку `victoriametrics_*` переменных и controller-файлов, запись через `vmauth`/`vminsert`, recording rule через `vmalert` и чтение после остановки одного `vmstorage` и `vmselect`. Сценарий `molecule/single_host` проверяет запуск всех компонентов с RF=1, запись и чтение на одном узле.
+Сценарий `molecule/default` проверяет режим `ha` на трёх systemd-контейнерах: идемпотентность, отдельное имя кластера, шесть сервисов, защиту прямых GUI, обработку `victoriametrics_*` переменных и controller-файлов, запись через `vmauth`/`vminsert`, recording rule через `vmalert` и чтение после остановки одного `vmstorage` и `vmselect`. Сценарий `molecule/single_host` проверяет запуск всех компонентов с RF=1, TLS на `vmauth`, HTTPS-сбор его метрик, запись и чтение на одном узле.
 
 ```bash
 cd roles/victoriametrics_cluster

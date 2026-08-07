@@ -49,9 +49,13 @@ provisioner:
     defaults:
       remote_tmp: /tmp/.ansible/tmp
   inventory:
+    host_vars:
+      vm-node-3:
+        victoriametrics_auto_remove_config: false
     group_vars:
       victoriametrics_cluster:
         ansible_python_interpreter: /usr/bin/python3
+        victoriametrics_auto_remove_config: true
 verifier:
   name: ansible
 scenario:

@@ -1,5 +1,11 @@
 # История изменений
 
+## 1.2.0 — 2026-08-07
+
+- добавлено автоматическое переименование устаревших file SD-файлов в `.bak` по текущим `victoriametrics_targets` и `victoriametrics_static_targets_files`;
+- добавлена общая inventory-переменная `victoriametrics_auto_remove_config`, включённая по умолчанию;
+- Molecule проверяет архивирование устаревших и сохранение актуальных file SD-файлов.
+
 ## 1.1.0 — 2026-08-04
 
 - пример inventory переведён в формат INI;

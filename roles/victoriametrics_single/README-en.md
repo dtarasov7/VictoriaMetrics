@@ -56,12 +56,15 @@ The role processes the following common variables. Their names are identical for
 | `victoriametrics_scrape_configs` | `[]` | scrape jobs in `vmagent.yml` |
 | `victoriametrics_targets` | `{}` | `<name>.yml` files in `vmagent/file_sd` |
 | `victoriametrics_static_targets_files` | `[]` | controller-side templates rendered into `vmagent/file_sd` |
+| `victoriametrics_auto_remove_config` | `true` | rename file-SD files absent from the current configuration to `<name>.bak` |
 | `victoriametrics_alert_rules` | `[]` | `vmalert/rules/alerts/ansible_managed.rules` |
 | `victoriametrics_records` | `[]` | `vmalert/rules/recording/ansible_managed.records` |
 | `victoriametrics_alert_rules_files` | `[]` | controller-side alert rule files copied into the alerts directory |
 | `victoriametrics_records_files` | `[]` | controller-side recording rule files copied into the recording directory |
 
 Values from `victoriametrics_scrape_configs` are written unchanged, so file-SD paths must point to `victoriametrics_single_vmagent_file_sd_dir`. When the list is empty, the role creates a default `file-sd` job that loads every YAML/JSON file from the managed directory. vmagent configuration and every generated or copied rule file are validated before services restart.
+
+With `victoriametrics_auto_remove_config=true`, before deploying targets the role compares active `*.yml`, `*.yaml`, and `*.json` files in `file_sd` with the filenames derived from `victoriametrics_targets` and the current `victoriametrics_static_targets_files` set. Files absent from both sources are renamed to `<original-name>.bak` and are no longer loaded by vmagent. Existing `.bak` files are ignored. Set the variable to `false` to leave all existing file-SD files untouched.
 
 When `victoriametrics_single_vmalert_notifier_urls` is empty, vmalert starts with `-notifier.blackhole`; otherwise each URL is passed through `-notifier.url`.
 
@@ -75,6 +78,7 @@ vm01 ansible_host=10.20.30.11
 
 [victoriametrics_single:vars]
 victoriametrics_single_package_version=1.148.0-1
+victoriametrics_auto_remove_config=true
 victoriametrics_single_password_grafana={{ vault_vm_grafana_password }}
 victoriametrics_single_password_prometheus={{ vault_vm_prometheus_password }}
 victoriametrics_single_password_vmalert={{ vault_vm_vmalert_password }}

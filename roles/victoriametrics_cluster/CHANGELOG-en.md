@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.4.0 — 2026-08-07
+
+- added the separate `victoriametrics_cluster_name` variable for the `cluster` metric label; `victoriametrics_cluster_group` now selects only the inventory group;
+- switched the built-in vmauth metrics scrape to HTTPS with the configured CA and TLS server name when `victoriametrics_cluster_https=true`;
+- extended Molecule coverage for an independent cluster name and vmauth metrics collection over TLS.
+
+## 1.3.0 — 2026-08-07
+
+- added automatic `.bak` renaming for stale file-SD files based on the current `victoriametrics_targets` and `victoriametrics_static_targets_files` values;
+- added the shared `victoriametrics_auto_remove_config` inventory variable, enabled by default;
+- extended Molecule coverage for default archival, preservation of desired files, and disabling the operation on an individual node.
+
 ## 1.2.0 — 2026-08-04
 
 - added `victoriametrics_cluster_mode` with `ha` and `single_host` modes and automatic node-count and replication-factor selection;

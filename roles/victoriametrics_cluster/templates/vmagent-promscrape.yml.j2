@@ -17,7 +17,7 @@ scrape_configs:
           - "127.0.0.1:{{ victoriametrics_cluster_vminsert_http_port }}"
           - "127.0.0.1:{{ victoriametrics_cluster_vmselect_http_port }}"
         labels:
-          cluster: "{{ victoriametrics_cluster_group }}"
+          cluster: "{{ victoriametrics_cluster_name }}"
           node: "{{ inventory_hostname }}"
 
   - job_name: "vmagent/{{ inventory_hostname }}"
@@ -28,7 +28,7 @@ scrape_configs:
     static_configs:
       - targets: ["127.0.0.1:{{ victoriametrics_cluster_vmagent_http_port }}"]
         labels:
-          cluster: "{{ victoriametrics_cluster_group }}"
+          cluster: "{{ victoriametrics_cluster_name }}"
           node: "{{ inventory_hostname }}"
 
   - job_name: "vmalert/{{ inventory_hostname }}"
@@ -39,14 +39,20 @@ scrape_configs:
     static_configs:
       - targets: ["127.0.0.1:{{ victoriametrics_cluster_vmalert_http_port }}"]
         labels:
-          cluster: "{{ victoriametrics_cluster_group }}"
+          cluster: "{{ victoriametrics_cluster_name }}"
           node: "{{ inventory_hostname }}"
 
   - job_name: "vmauth/{{ inventory_hostname }}"
+    scheme: {{ ('https' if victoriametrics_cluster_https else 'http') | to_json }}
+{% if victoriametrics_cluster_https %}
+    tls_config:
+      ca_file: {{ (victoriametrics_cluster_ssl_dir + '/' + (victoriametrics_cluster_cacertfile | basename)) | to_json }}
+      server_name: {{ victoriametrics_cluster_vmauth_scrape_tls_server_name | to_json }}
+{% endif %}
     static_configs:
       - targets: ["127.0.0.1:{{ victoriametrics_cluster_vmauth_internal_http_port }}"]
         labels:
-          cluster: "{{ victoriametrics_cluster_group }}"
+          cluster: "{{ victoriametrics_cluster_name }}"
           node: "{{ inventory_hostname }}"
 
 {% if victoriametrics_scrape_configs | length == 0 %}

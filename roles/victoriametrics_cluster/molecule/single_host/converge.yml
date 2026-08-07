@@ -4,6 +4,9 @@
   gather_facts: true
   vars:
     victoriametrics_cluster_mode: "single_host"
+    victoriametrics_cluster_name: "molecule-single-host"
+    victoriametrics_cluster_https: true
+    victoriametrics_cluster_local_certs_path: "{{ playbook_dir }}/files/certs/"
     victoriametrics_cluster_manage_package: false
     victoriametrics_cluster_no_log: false
     victoriametrics_cluster_password_grafana: "molecule-grafana-read"

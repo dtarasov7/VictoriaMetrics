@@ -30,6 +30,7 @@ The role creates `vmagent/vmagent.yml`, `vmagent/scrape.d`, `vmagent/file_sd`, `
 | Variable | Default | Purpose |
 |---|---:|---|
 | `victoriametrics_cluster_group` | `victoriametrics_cluster` | Cluster inventory group |
+| `victoriametrics_cluster_name` | `victoriametrics_cluster` | `cluster` label value for metrics from the built-in scrape jobs |
 | `victoriametrics_cluster_mode` | `ha` | Topology mode: `ha` or `single_host` |
 | `victoriametrics_cluster_required_nodes` | calculated | `3` for `ha`, `1` for `single_host`; do not override separately |
 | `victoriametrics_cluster_replication_factor` | calculated | `2` for `ha`, `1` for `single_host`; do not override separately |
@@ -52,7 +53,7 @@ The role creates `vmagent/vmagent.yml`, `vmagent/scrape.d`, `vmagent/file_sd`, `
 | `victoriametrics_cluster_https` | `false` | Enable TLS termination on vmauth |
 | `victoriametrics_cluster_hashi_vault_path` | empty | Certificate Vault path; empty selects local files |
 
-Binary paths use `victoriametrics_cluster_<component>_binary`. Extra flags use `victoriametrics_cluster_<component>_extra_args`. The `vmagent_*_dir` and `vmalert_*_dir` variables control config paths; `vmalert_datasource_url`, `vmalert_remote_read_url`, and `vmalert_remote_write_url` default to local vmauth. Inter-node connections use `ansible_host`, falling back to the inventory hostname when it is not set. The optional per-host `victoriametrics_cluster_node_address` override is only needed when cluster traffic must use an address different from the Ansible management address, for example on a multi-homed host. See `defaults/main.yml` for every path, port, TLS, secret-file, package, and component variable.
+Binary paths use `victoriametrics_cluster_<component>_binary`. Extra flags use `victoriametrics_cluster_<component>_extra_args`. The `vmagent_*_dir` and `vmalert_*_dir` variables control config paths; `vmalert_datasource_url`, `vmalert_remote_read_url`, and `vmalert_remote_write_url` default to local vmauth. Inter-node connections use `ansible_host`, falling back to the inventory hostname when it is not set. The optional per-host `victoriametrics_cluster_node_address` override is only needed when cluster traffic must use an address different from the Ansible management address, for example on a multi-homed host. `victoriametrics_cluster_vmauth_scrape_tls_server_name` controls certificate-name verification for the built-in vmauth scrape job. See `defaults/main.yml` for every path, port, TLS, secret-file, package, and component variable.
 
 ## Inventory-driven vmagent and vmalert configuration
 
@@ -63,12 +64,15 @@ The role processes the following common variables. Their names are identical for
 | `victoriametrics_scrape_configs` | `[]` | scrape jobs in `vmagent.yml` |
 | `victoriametrics_targets` | `{}` | `<name>.yml` files in `vmagent/file_sd` |
 | `victoriametrics_static_targets_files` | `[]` | controller-side templates rendered into `vmagent/file_sd` |
+| `victoriametrics_auto_remove_config` | `true` | rename file-SD files absent from the current configuration to `<name>.bak` |
 | `victoriametrics_alert_rules` | `[]` | `vmalert/rules/alerts/ansible_managed.rules` |
 | `victoriametrics_records` | `[]` | `vmalert/rules/recording/ansible_managed.records` |
 | `victoriametrics_alert_rules_files` | `[]` | controller-side alert rule files copied into the alerts directory |
 | `victoriametrics_records_files` | `[]` | controller-side recording rule files copied into the recording directory |
 
 Values from `victoriametrics_scrape_configs` are written unchanged, so file-SD paths must point to `victoriametrics_cluster_vmagent_file_sd_dir`. When the list is empty, the role creates a default `file-sd` job that loads every YAML/JSON file from the managed directory. vmagent configuration and every generated or copied rule file are validated before services restart.
+
+With `victoriametrics_auto_remove_config=true`, before deploying targets the role compares active `*.yml`, `*.yaml`, and `*.json` files in `file_sd` with the filenames derived from `victoriametrics_targets` and the current `victoriametrics_static_targets_files` set. Files absent from both sources are renamed to `<original-name>.bak` and are no longer loaded by vmagent. Existing `.bak` files are ignored. Set the variable to `false` to leave all existing file-SD files untouched.
 
 When `victoriametrics_cluster_vmalert_notifier_urls` is empty, vmalert starts with `-notifier.blackhole`; otherwise each URL is passed through `-notifier.url`.
 
@@ -86,6 +90,8 @@ vm03 ansible_host=10.20.30.13
 
 [victoriametrics_cluster:vars]
 victoriametrics_cluster_mode=ha
+victoriametrics_cluster_name=production
+victoriametrics_auto_remove_config=true
 victoriametrics_cluster_packages=["victoria-metrics-cluster-redos7"]
 victoriametrics_cluster_package_version=1.148.0-1
 victoriametrics_cluster_password_grafana={{ vault_vm_grafana_password }}
@@ -104,6 +110,8 @@ vm01 ansible_host=10.20.30.11
 
 [victoriametrics_cluster:vars]
 victoriametrics_cluster_mode=single_host
+victoriametrics_cluster_name=development
+victoriametrics_auto_remove_config=true
 victoriametrics_cluster_packages=["victoria-metrics-cluster-redos7"]
 victoriametrics_cluster_package_version=1.148.0-1
 victoriametrics_cluster_password_grafana={{ vault_vm_grafana_password }}
@@ -140,11 +148,13 @@ remote_write:
 
 Configure a Prometheus Grafana datasource with URL `https://victoriametrics.example.net` and Basic Auth user `grafana`. `vmauth` adds the cluster select prefix. The same credentials provide GUI access at `/vmagent/` and `/vmalert/`.
 
-Keep `serial: 1` in the playbook so rolling configuration changes do not restart the same component on all nodes at once. With TLS enabled, each node certificate must contain its inventory hostname in SAN; override `victoriametrics_cluster_vmagent_remote_write_tls_server_name` when needed.
+Keep `serial: 1` in the playbook so rolling configuration changes do not restart the same component on all nodes at once. With TLS enabled, each node certificate must contain its inventory hostname in SAN. The built-in vmauth scrape job automatically uses HTTPS and the installed CA; override `victoriametrics_cluster_vmagent_remote_write_tls_server_name` or `victoriametrics_cluster_vmauth_scrape_tls_server_name` when the certificate name differs.
+
+`victoriametrics_cluster_certificate_items` describes the three prepared TLS files. `victoriametrics_cluster_certificates` exposes that list only when HTTPS is enabled and otherwise resolves to `[]`, so certificate lookup, validation, and deployment tasks do not process TLS files. Normally neither variable needs to be overridden.
 
 ## Tags and tests
 
-Tags are `pre-req`, `user`, `install`, `ssl`/`certs`, `config`, and the opt-in destructive `clean` tag. The default three-node Docker Molecule scenario tests `ha`, including idempotence, all six services, protected direct GUIs, inventory-generated configuration, recording rules, and degraded reads. The `single_host` scenario tests all components with RF=1 plus data writes and reads on one node.
+Tags are `pre-req`, `user`, `install`, `ssl`/`certs`, `config`, and the opt-in destructive `clean` tag. The default three-node Docker Molecule scenario tests `ha`, including idempotence, an independent cluster name, all six services, protected direct GUIs, inventory-generated configuration, recording rules, and degraded reads. The `single_host` scenario tests all components with RF=1, vmauth TLS, its metrics scrape over HTTPS, and data writes and reads on one node.
 
 ```bash
 cd roles/victoriametrics_cluster

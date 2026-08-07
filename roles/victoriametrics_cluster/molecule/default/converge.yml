@@ -4,6 +4,7 @@
   gather_facts: true
   vars:
     victoriametrics_cluster_mode: "ha"
+    victoriametrics_cluster_name: "molecule-ha"
     victoriametrics_cluster_manage_package: false
     victoriametrics_cluster_no_log: false
     victoriametrics_cluster_password_grafana: "molecule-grafana-read"
@@ -45,6 +46,27 @@
         path: "{{ victoriametrics_cluster_vmagent_config_dir }}/file-sd"
         state: directory
         mode: "0750"
+      when: not victoriametrics_cluster_new_file_sd_dir.stat.exists
+
+    - name: converge.yml - Create the file SD directory for archival verification
+      ansible.builtin.file:
+        path: "{{ victoriametrics_cluster_vmagent_file_sd_dir }}"
+        state: directory
+        mode: "0750"
+      when: not victoriametrics_cluster_new_file_sd_dir.stat.exists
+
+    - name: converge.yml - Seed obsolete file SD targets
+      ansible.builtin.copy:
+        content: |
+          - targets:
+              - "127.0.0.1:65535"
+            labels:
+              source: "obsolete"
+        dest: "{{ victoriametrics_cluster_vmagent_file_sd_dir }}/{{ item }}"
+        mode: "0640"
+      loop:
+        - obsolete-inventory.yml
+        - obsolete-static.yaml
       when: not victoriametrics_cluster_new_file_sd_dir.stat.exists
   roles:
     - role: victoriametrics_cluster
