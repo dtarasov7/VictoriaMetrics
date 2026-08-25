@@ -10,6 +10,8 @@ Every `vmauth` balances requests across all backends in the inventory group and 
 
 Every backend HTTP interface has separate internal Basic Auth, so direct component access cannot bypass vmauth. vmagent and vmalert GUIs are available through `/vmagent/` and `/vmalert/`. vmauth internal endpoints listen only on `127.0.0.1:8426`.
 
+An optional diagnostics plane routes requests through any `vmauth` to one exact backend process. The `/diag/<component>/<inventory_hostname>/` path selects the target after keepalived/IPVS has selected an arbitrary healthy `vmauth`. Every `vmauth` receives the same inventory-derived routing table; diagnostic requests are neither balanced nor failed over to another backend.
+
 VictoriaMetrics intentionally leaves component `/health` endpoints unauthenticated; they expose readiness only, not GUIs, metrics, or configuration.
 
 A single highly available public endpoint for the three-node topology requires an external L4/L7 load balancer or DNS in front of port `8427` on every node. Do not expose internal ports `8400`, `8401`, and `8480`–`8482` outside the trusted network.
@@ -50,6 +52,10 @@ The role creates `vmagent/vmagent.yml`, `vmagent/scrape.d`, `vmagent/file_sd`, `
 | `victoriametrics_cluster_password_vmalert` | `CHANGE_ME` | Separate vmalert password |
 | `victoriametrics_cluster_password_backend` | `CHANGE_ME` | Internal backend HTTP password |
 | `victoriametrics_cluster_vmalert_notifier_urls` | `[]` | Alertmanager URLs |
+| `victoriametrics_cluster_diagnostics_enabled` | `false` | Enable per-instance diagnostic routes through vmauth |
+| `victoriametrics_cluster_diagnostics_path_prefix` | `/diag` | Common diagnostic URL prefix |
+| `victoriametrics_cluster_vmauth_diagnostics_username` | `diagnostics` | Per-instance backend diagnostics user |
+| `victoriametrics_cluster_password_diagnostics` | `CHANGE_ME` | Separate diagnostics password, at least 12 characters |
 | `victoriametrics_cluster_https` | `false` | Enable TLS termination on vmauth |
 | `victoriametrics_cluster_hashi_vault_path` | empty | Certificate Vault path; empty selects local files |
 
@@ -92,11 +98,14 @@ vm03 ansible_host=10.20.30.13
 victoriametrics_cluster_mode=ha
 victoriametrics_cluster_name=production
 victoriametrics_auto_remove_config=true
+victoriametrics_cluster_https=true
+victoriametrics_cluster_diagnostics_enabled=true
 victoriametrics_cluster_packages=["victoria-metrics-cluster-redos7"]
 victoriametrics_cluster_package_version=1.148.0-1
 victoriametrics_cluster_password_grafana={{ vault_vm_grafana_password }}
 victoriametrics_cluster_password_prometheus={{ vault_vm_prometheus_password }}
 victoriametrics_cluster_password_vmalert={{ vault_vm_vmalert_password }}
+victoriametrics_cluster_password_diagnostics={{ vault_vm_diagnostics_password }}
 victoriametrics_cluster_password_backend={{ vault_vm_backend_password }}
 ```
 
@@ -148,13 +157,38 @@ remote_write:
 
 Configure a Prometheus Grafana datasource with URL `https://victoriametrics.example.net` and Basic Auth user `grafana`. `vmauth` adds the cluster select prefix. The same credentials provide GUI access at `/vmagent/` and `/vmalert/`.
 
+## Per-instance diagnostics
+
+Enable the diagnostics plane together with HTTPS and provide its separate secret:
+
+```yaml
+victoriametrics_cluster_https: true
+victoriametrics_cluster_diagnostics_enabled: true
+victoriametrics_cluster_vmauth_diagnostics_username: diagnostics
+victoriametrics_cluster_password_diagnostics: "{{ vault_vm_diagnostics_password }}"
+```
+
+The role creates routes for every `vmagent`, `vmalert`, `vmstorage`, `vminsert`, and `vmselect`. The node segment is the exact `inventory_hostname`:
+
+```text
+https://vmauth-vip.local/diag/vmagent/vm01/
+https://vmauth-vip.local/diag/vmalert/vm02/
+https://vmauth-vip.local/diag/vmstorage/vm03/
+https://vmauth-vip.local/diag/vminsert/vm01/
+https://vmauth-vip.local/diag/vmselect/vm02/
+```
+
+Keepalived/IPVS may send the HTTPS request to any healthy `vmauth`; all instances select the same backend address from `victoriametrics_cluster_node_address`, `ansible_host`, or the inventory hostname. A diagnostic route contains exactly one backend, so an unavailable selected instance returns an error instead of failing over to another node.
+
+When enabled, the role assigns matching `-http.pathPrefix=/diag/<component>/<inventory_hostname>` values, updates built-in scrape jobs, and preserves the regular balanced routes. Browser-to-vmauth traffic uses the existing TLS termination while vmauth-to-backend traffic stays HTTP. The diagnostics account can reach the entire HTTP interface of the listed components, so keep its password in Ansible Vault/HashiCorp Vault and use it only over HTTPS. Inventory hostnames must contain only `A-Z`, `a-z`, `0-9`, `.`, `_`, and `-` when this feature is enabled.
+
 Keep `serial: 1` in the playbook so rolling configuration changes do not restart the same component on all nodes at once. With TLS enabled, each node certificate must contain its inventory hostname in SAN. The built-in vmauth scrape job automatically uses HTTPS and the installed CA; override `victoriametrics_cluster_vmagent_remote_write_tls_server_name` or `victoriametrics_cluster_vmauth_scrape_tls_server_name` when the certificate name differs.
 
 `victoriametrics_cluster_certificate_items` describes the three prepared TLS files. `victoriametrics_cluster_certificates` exposes that list only when HTTPS is enabled and otherwise resolves to `[]`, so certificate lookup, validation, and deployment tasks do not process TLS files. Normally neither variable needs to be overridden.
 
 ## Tags and tests
 
-Tags are `pre-req`, `user`, `install`, `ssl`/`certs`, `config`, and the opt-in destructive `clean` tag. The default three-node Docker Molecule scenario tests `ha`, including idempotence, an independent cluster name, all six services, protected direct GUIs, inventory-generated configuration, recording rules, and degraded reads. The `single_host` scenario tests all components with RF=1, vmauth TLS, its metrics scrape over HTTPS, and data writes and reads on one node.
+Tags are `pre-req`, `user`, `install`, `ssl`/`certs`, `config`, and the opt-in destructive `clean` tag. The default three-node Docker Molecule scenario tests `ha`, including idempotence, an independent cluster name, all six services, protected direct GUIs, identical routing from every `vmauth` to one selected backend, inventory-generated configuration, recording rules, and degraded reads. The `single_host` scenario tests all components with RF=1, vmauth TLS, its metrics scrape and diagnostics over HTTPS, and data writes and reads on one node.
 
 ```bash
 cd roles/victoriametrics_cluster

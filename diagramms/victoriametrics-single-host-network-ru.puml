@@ -9,6 +9,7 @@ skinparam defaultTextAlignment center
 cloud "Клиентская сеть" as clients {
   component "Grafana" as grafana
   component "Prometheus\nremote write" as prometheus
+  component "Браузер диагностики" as diagnostics
 }
 component "Внешняя точка входа\n(опционально reverse proxy или DNS)" as public_endpoint
 cloud "Цели сбора метрик" as targets
@@ -25,6 +26,7 @@ node "Одна ВМ VictoriaMetrics\nОдин IP-адрес\nрежим: single_
 
 grafana --> public_endpoint : HTTPS / HTTP
 prometheus --> public_endpoint : HTTPS / HTTP remote write
+diagnostics --> public_endpoint : HTTPS /diag/<компонент>/<узел>/
 public_endpoint --> vmauth : TCP 8427
 
 targets --> vmagent : Сбор метрик Prometheus\nпорты зависят от целей
@@ -36,6 +38,7 @@ vmauth --> vmagent : Проксирование GUI\nадрес узла:8429
 vmauth --> vmalert : Проксирование GUI\nадрес узла:8880
 vmauth --> vminsert : Запись\nадрес узла:8480
 vmauth --> vmselect : Запросы\nадрес узла:8481
+vmauth --> vmstorage : Адресная диагностика\nHTTP через /diag/vmstorage/<узел>/
 vminsert --> vmstorage : адрес узла:8400
 vmselect --> vmstorage : адрес узла:8401
 
@@ -44,6 +47,7 @@ legend bottom
   | Внешние | Только TCP 8427; TLS может завершаться на vmauth или reverse proxy |
   | Оставить закрытыми | TCP 8400, 8401, 8429, 8480, 8481, 8482 и 8880 |
   | Только loopback | Внутренний endpoint vmauth TCP 8426 |
+  | Адресная диагностика | HTTPS до vmauth; HTTP до выбранного backend по /diag/<компонент>/<узел>/ |
   | Отказоустойчивость | Все компоненты находятся в одном домене отказа; HA уровня узла нет |
 endlegend
 

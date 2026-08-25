@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.0 — 2026-08-25
+
+- added optional routing through any `vmauth` to a specific backend instance at `/diag/<component>/<inventory_hostname>/`;
+- added a separate diagnostics account, secret validation, and unique `http.pathPrefix` values for `vmagent`, `vmalert`, `vmstorage`, `vminsert`, and `vmselect`;
+- adapted the regular balanced write, query, and GUI routes to diagnostic prefixes without enabling TLS on backend connections;
+- extended Molecule coverage for identical deterministic routing through every `vmauth` and diagnostics over HTTPS in the single-host scenario.
+
 ## 1.4.0 — 2026-08-07
 
 - added the separate `victoriametrics_cluster_name` variable for the `cluster` metric label; `victoriametrics_cluster_group` now selects only the inventory group;

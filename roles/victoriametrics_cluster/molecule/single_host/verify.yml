@@ -5,6 +5,7 @@
   vars:
     victoriametrics_cluster_password_grafana: "molecule-grafana-read"
     victoriametrics_cluster_password_prometheus: "molecule-prometheus-write"
+    victoriametrics_cluster_password_diagnostics: "molecule-diagnostics-access"
   tasks:
     - name: verify.yml - Read service states
       ansible.builtin.command:
@@ -111,3 +112,27 @@
       retries: 12
       delay: 5
       no_log: true
+
+    - name: verify.yml - Access specific backend instances through vmauth HTTPS
+      ansible.builtin.uri:
+        url: "https://127.0.0.1:8427/diag/{{ item }}/vm-cluster-single/flags"
+        user: diagnostics
+        password: "{{ victoriametrics_cluster_password_diagnostics }}"
+        force_basic_auth: true
+        return_content: true
+        validate_certs: false
+        status_code: 200
+      loop:
+        - vmagent
+        - vmalert
+        - vmstorage
+      register: victoriametrics_single_host_diagnostic_routes
+      no_log: true
+
+    - name: verify.yml - Assert HTTPS diagnostic routes preserve the instance prefix
+      ansible.builtin.assert:
+        that:
+          - "('/diag/' + item.item + '/vm-cluster-single') in item.content"
+      loop: "{{ victoriametrics_single_host_diagnostic_routes.results }}"
+      loop_control:
+        label: "{{ item.item }}"

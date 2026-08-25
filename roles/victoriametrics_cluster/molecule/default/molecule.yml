@@ -12,6 +12,8 @@ platforms:
     command: /usr/sbin/init
     groups:
       - victoriametrics_cluster
+    networks:
+      - name: victoriametrics-cluster-molecule
     tmpfs:
       - /run
       - /tmp
@@ -25,6 +27,8 @@ platforms:
     command: /usr/sbin/init
     groups:
       - victoriametrics_cluster
+    networks:
+      - name: victoriametrics-cluster-molecule
     tmpfs:
       - /run
       - /tmp
@@ -38,6 +42,8 @@ platforms:
     command: /usr/sbin/init
     groups:
       - victoriametrics_cluster
+    networks:
+      - name: victoriametrics-cluster-molecule
     tmpfs:
       - /run
       - /tmp

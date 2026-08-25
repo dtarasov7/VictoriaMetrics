@@ -138,12 +138,12 @@
     validate_certs: false
     status_code: 200
   loop:
-    - {name: "vmstorage", port: "{{ victoriametrics_cluster_vmstorage_http_port }}", path: "", protected: true}
-    - {name: "vminsert", port: "{{ victoriametrics_cluster_vminsert_http_port }}", path: "", protected: true}
-    - {name: "vmselect", port: "{{ victoriametrics_cluster_vmselect_http_port }}", path: "", protected: true}
+    - {name: "vmstorage", port: "{{ victoriametrics_cluster_vmstorage_http_port }}", path: "{{ (victoriametrics_cluster_diagnostics_path_prefix + '/vmstorage/' + inventory_hostname) if victoriametrics_cluster_diagnostics_enabled else '' }}", protected: true}
+    - {name: "vminsert", port: "{{ victoriametrics_cluster_vminsert_http_port }}", path: "{{ (victoriametrics_cluster_diagnostics_path_prefix + '/vminsert/' + inventory_hostname) if victoriametrics_cluster_diagnostics_enabled else '' }}", protected: true}
+    - {name: "vmselect", port: "{{ victoriametrics_cluster_vmselect_http_port }}", path: "{{ (victoriametrics_cluster_diagnostics_path_prefix + '/vmselect/' + inventory_hostname) if victoriametrics_cluster_diagnostics_enabled else '' }}", protected: true}
     - {name: "vmauth", port: "{{ victoriametrics_cluster_vmauth_internal_http_port }}", path: "", protected: false}
-    - {name: "vmagent", port: "{{ victoriametrics_cluster_vmagent_http_port }}", path: "/vmagent", protected: true}
-    - {name: "vmalert", port: "{{ victoriametrics_cluster_vmalert_http_port }}", path: "/vmalert", protected: true}
+    - {name: "vmagent", port: "{{ victoriametrics_cluster_vmagent_http_port }}", path: "{{ (victoriametrics_cluster_diagnostics_path_prefix + '/vmagent/' + inventory_hostname) if victoriametrics_cluster_diagnostics_enabled else '/vmagent' }}", protected: true}
+    - {name: "vmalert", port: "{{ victoriametrics_cluster_vmalert_http_port }}", path: "{{ (victoriametrics_cluster_diagnostics_path_prefix + '/vmalert/' + inventory_hostname) if victoriametrics_cluster_diagnostics_enabled else '/vmalert' }}", protected: true}
   loop_control:
     label: "{{ item.name }}"
   register: victoriametrics_cluster_health

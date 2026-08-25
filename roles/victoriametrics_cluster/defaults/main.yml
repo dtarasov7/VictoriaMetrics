@@ -80,6 +80,8 @@ victoriametrics_cluster_vmselect_extra_args: []
 victoriametrics_cluster_vmauth_extra_args: []
 victoriametrics_cluster_vmagent_extra_args: []
 victoriametrics_cluster_vmalert_extra_args: []
+victoriametrics_cluster_diagnostics_enabled: false
+victoriametrics_cluster_diagnostics_path_prefix: "/diag"
 victoriametrics_cluster_vmagent_scrape_interval: "15s"
 victoriametrics_cluster_vmagent_config_check_interval: "30s"
 victoriametrics_cluster_vmagent_file_sd_check_interval: "30s"
@@ -122,10 +124,12 @@ victoriametrics_cluster_vmalert_tls_server_name: "{{ inventory_hostname }}"
 victoriametrics_cluster_vmauth_grafana_username: "grafana"
 victoriametrics_cluster_vmauth_prometheus_username: "prometheus"
 victoriametrics_cluster_vmauth_vmalert_username: "vmalert"
+victoriametrics_cluster_vmauth_diagnostics_username: "diagnostics"
 victoriametrics_cluster_backend_username: "victoriametrics-internal"
 victoriametrics_cluster_password_grafana: "CHANGE_ME"
 victoriametrics_cluster_password_prometheus: "CHANGE_ME"
 victoriametrics_cluster_password_vmalert: "CHANGE_ME"
+victoriametrics_cluster_password_diagnostics: "CHANGE_ME"
 victoriametrics_cluster_password_backend: "CHANGE_ME"
 victoriametrics_cluster_backend_password_file: "{{ victoriametrics_cluster_config_dir }}/backend-http-password"
 victoriametrics_cluster_vmagent_remote_write_password_file: "{{ victoriametrics_cluster_config_dir }}/vmagent-remote-write-password"
@@ -139,6 +143,8 @@ victoriametrics_cluster_hashi_vault_path_password: >-
 #   {{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_password + ':prometheus') }}
 # victoriametrics_cluster_password_vmalert: >-
 #   {{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_password + ':vmalert') }}
+# victoriametrics_cluster_password_diagnostics: >-
+#   {{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_password + ':diagnostics') }}
 # victoriametrics_cluster_password_backend: >-
 #   {{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_password + ':backend') }}
 victoriametrics_cluster_no_log: true

@@ -9,32 +9,56 @@ skinparam defaultTextAlignment center
 cloud "Client network" as clients {
   component "Grafana" as grafana
   component "Prometheus\nremote write" as prometheus
+  component "Diagnostics browser" as diagnostics
 }
-component "External L4/L7 load balancer\nor DNS" as load_balancer
+component "Virtual service\nVIP:8427" as vip
 
 node "VM 1\nOne IP address: IP_1" as node1 {
-  component "vmauth\nTCP 8427: public API\n127.0.0.1:8426: internal" as auth1
+  component "keepalived\nVRRP + IPVS-DR\ndirector candidate" as keepalived1
+  component "vmauth\nIPVS real server\nTCP 8427: public API\n127.0.0.1:8426: internal" as auth1
   component "HTTP backends\nvmagent :8429\nvmalert :8880\nvminsert :8480\nvmselect :8481" as backend1
   database "vmstorage\nHTTP :8482\nwrite :8400\nread :8401" as storage1
 }
 
 node "VM 2\nOne IP address: IP_2" as node2 {
-  component "vmauth\nTCP 8427: public API\n127.0.0.1:8426: internal" as auth2
+  component "keepalived\nVRRP + IPVS-DR\ndirector candidate" as keepalived2
+  component "vmauth\nIPVS real server\nTCP 8427: public API\n127.0.0.1:8426: internal" as auth2
   component "HTTP backends\nvmagent :8429\nvmalert :8880\nvminsert :8480\nvmselect :8481" as backend2
   database "vmstorage\nHTTP :8482\nwrite :8400\nread :8401" as storage2
 }
 
 node "VM 3\nOne IP address: IP_3" as node3 {
-  component "vmauth\nTCP 8427: public API\n127.0.0.1:8426: internal" as auth3
+  component "keepalived\nVRRP + IPVS-DR\ndirector candidate" as keepalived3
+  component "vmauth\nIPVS real server\nTCP 8427: public API\n127.0.0.1:8426: internal" as auth3
   component "HTTP backends\nvmagent :8429\nvmalert :8880\nvminsert :8480\nvmselect :8481" as backend3
   database "vmstorage\nHTTP :8482\nwrite :8400\nread :8401" as storage3
 }
 
-grafana --> load_balancer : HTTPS / HTTP
-prometheus --> load_balancer : HTTPS / HTTP remote write
-load_balancer --> auth1 : TCP 8427
-load_balancer --> auth2 : TCP 8427
-load_balancer --> auth3 : TCP 8427
+grafana --> vip : HTTPS / HTTP
+prometheus --> vip : HTTPS / HTTP remote write
+diagnostics --> vip : HTTPS\n/diag/<component>/<node>/
+
+vip -[#red]-> keepalived1 : Traffic reaches only the\ncurrent VRRP MASTER
+vip -[#red]-> keepalived2
+vip -[#red]-> keepalived3
+
+keepalived1 .[#gray]. keepalived2 : VRRP election\nmulticast or unicast, IP protocol 112
+keepalived2 .[#gray]. keepalived3 : VRRP election
+keepalived3 .[#gray]. keepalived1 : VRRP election
+
+keepalived1 -[#orange]-> auth1 : IPVS-DR to a healthy\nreal server, TCP 8427
+keepalived1 -[#orange]-> auth2
+keepalived1 -[#orange]-> auth3
+keepalived2 -[#orange]-> auth1
+keepalived2 -[#orange]-> auth2 : IPVS-DR to a healthy\nreal server, TCP 8427
+keepalived2 -[#orange]-> auth3
+keepalived3 -[#orange]-> auth1
+keepalived3 -[#orange]-> auth2
+keepalived3 -[#orange]-> auth3 : IPVS-DR to a healthy\nreal server, TCP 8427
+
+auth1 -[#red,dashed]-> clients : Direct response with VIP as source;\nbypasses the director
+auth2 -[#red,dashed]-> clients
+auth3 -[#red,dashed]-> clients
 
 auth1 -[#blue]-> backend1 : HTTP 8429, 8880,\n8480, 8481
 auth1 -[#blue]-> backend2
@@ -60,15 +84,40 @@ backend3 -[#green]-> storage1
 backend3 -[#green]-> storage2
 backend3 -[#green]-> storage3 : vminsert 8400\nvmselect 8401
 
-note bottom of load_balancer
+note bottom of vip
+  Exactly one keepalived instance is the VRRP MASTER
+  and owns the client-facing VIP. The other two are BACKUP.
+
+  Each VM is both a director candidate and an IPVS real server.
+  The keepalived binaries run on the three cluster VMs;
+  there is no external load-balancer host.
+
+  Keepalived/IPVS selects any healthy vmauth. The
+  /diag/<component>/<node>/ path then selects one exact backend
+  from the identical inventory-derived table on every vmauth.
+end note
+
+note bottom of node2
+  IPVS-DR prerequisites: the three VMs share an L2 segment,
+  VIP is configured on a loopback/non-ARP interface of every
+  real server, and ARP replies for that VIP are suppressed.
+  The IPVS director function is disabled while a node is BACKUP
+  (for example, net.ipv4.vs.backup_only=1) and enabled on MASTER
+  to prevent DR packet loops between the co-located nodes.
+
   All inter-node connections use IP_1, IP_2 and IP_3.
   No additional backend or storage networks are required.
 end note
 
 legend bottom
   |= Flow |= Connections over the VM IP addresses |
-  | Public entry point | TCP 8427 to vmauth on all three VMs |
+  | Public entry point | VIP:8427 owned by the current keepalived VRRP MASTER |
+  | Red solid | Client request reaches the active IPVS-DR director |
+  | Orange | Active director selects a healthy vmauth real server on TCP 8427 |
+  | Red dashed | Selected vmauth responds directly to the client, bypassing the director |
+  | Gray dotted | VRRP election and failover between keepalived instances |
   | Blue | Every vmauth balances requests across HTTP backends on all three VMs |
+  | HTTPS /diag/... | Every vmauth sends the request only to the selected component and node, without failover |
   | Green | Every vminsert/vmselect connects to vmstorage on all three VMs |
   | Purple | Local vmagent and vmalert use local vmauth TCP 8427 |
   | Keep private | TCP 8400, 8401, 8429, 8480, 8481, 8482 and 8880 |

@@ -8,6 +8,7 @@ skinparam packageStyle rectangle
 skinparam defaultTextAlignment center
 
 actor "Grafana users" as grafana
+actor "Diagnostics engineer" as diagnostics
 component "Prometheus / remote-write clients" as prometheus
 cloud "Scrape targets" as targets
 component "Alertmanager" as alertmanager
@@ -33,6 +34,7 @@ package "VictoriaMetrics cluster\n(ha or single_host mode)" {
 }
 
 grafana --> vmauth : Queries and GUI access\nBasic Auth: grafana
+diagnostics --> vmauth : HTTPS /diag/<component>/<node>/\nBasic Auth: diagnostics
 prometheus --> vmauth : Remote write\nBasic Auth: prometheus
 targets --> vmagent : Prometheus scrape
 vmagent --> vmauth : Remote write\nBasic Auth: prometheus
@@ -41,6 +43,7 @@ vmauth --> vminsert : Write requests
 vmauth --> vmselect : Query and remote-read requests
 vmauth --> vmagent : Proxied vmagent GUI
 vmauth --> vmalert : Proxied vmalert GUI
+vmauth --> vmstorage : Per-instance HTTP diagnostics
 
 vminsert --> vmstorage : Distribute writes\nreplicationFactor=2 in ha\nreplicationFactor=1 in single_host
 vmselect --> vmstorage : Distributed reads
@@ -56,6 +59,7 @@ vmalert --> alertmanager : Alert notifications
 
 note right of vmauth
   Public clients access only vmauth.
+  Any vmauth selects one exact backend from the /diag/... path.
   Backend HTTP interfaces use separate
   internal Basic Auth credentials.
 end note

@@ -1,14 +1,39 @@
 # {{ ansible_managed }}
 {% set backend_authorization = 'Basic ' + ((victoriametrics_cluster_backend_username + ':' + victoriametrics_cluster_password_backend) | b64encode) %}
+{% set diagnostic_components = [
+  {'name': 'vmagent', 'port': victoriametrics_cluster_vmagent_http_port},
+  {'name': 'vmalert', 'port': victoriametrics_cluster_vmalert_http_port},
+  {'name': 'vmstorage', 'port': victoriametrics_cluster_vmstorage_http_port},
+  {'name': 'vminsert', 'port': victoriametrics_cluster_vminsert_http_port},
+  {'name': 'vmselect', 'port': victoriametrics_cluster_vmselect_http_port}
+] %}
 users:
+{% if victoriametrics_cluster_diagnostics_enabled %}
+  - username: {{ victoriametrics_cluster_vmauth_diagnostics_username | to_json }}
+    password: {{ victoriametrics_cluster_password_diagnostics | to_json }}
+    url_map:
+{% for host in groups[victoriametrics_cluster_group] %}
+{% for component in diagnostic_components %}
+      - src_paths:
+          - {{ ((victoriametrics_cluster_diagnostics_path_prefix | regex_escape) + '/' + component.name + '/' + (host | regex_escape) + '(/.*)?') | to_json }}
+        url_prefix: "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ component.port }}/"
+        headers:
+          - {{ ('Authorization: ' + backend_authorization) | to_json }}
+{% endfor %}
+{% endfor %}
+
+{% endif %}
   - username: {{ victoriametrics_cluster_vmauth_grafana_username | to_json }}
     password: {{ victoriametrics_cluster_password_grafana | to_json }}
     url_map:
       - src_paths:
           - "/vmagent(/.*)?"
+{% if victoriametrics_cluster_diagnostics_enabled %}
+        drop_src_path_prefix_parts: 1
+{% endif %}
         url_prefix:
 {% for host in groups[victoriametrics_cluster_group] %}
-          - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vmagent_http_port }}/"
+          - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vmagent_http_port }}{% if victoriametrics_cluster_diagnostics_enabled %}{{ victoriametrics_cluster_diagnostics_path_prefix }}/vmagent/{{ host }}{% endif %}/"
 {% endfor %}
         headers:
           - {{ ('Authorization: ' + backend_authorization) | to_json }}
@@ -16,9 +41,12 @@ users:
         retry_status_codes: [500, 502, 503]
       - src_paths:
           - "/vmalert(/.*)?"
+{% if victoriametrics_cluster_diagnostics_enabled %}
+        drop_src_path_prefix_parts: 1
+{% endif %}
         url_prefix:
 {% for host in groups[victoriametrics_cluster_group] %}
-          - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vmalert_http_port }}/"
+          - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vmalert_http_port }}{% if victoriametrics_cluster_diagnostics_enabled %}{{ victoriametrics_cluster_diagnostics_path_prefix }}/vmalert/{{ host }}{% endif %}/"
 {% endfor %}
         headers:
           - {{ ('Authorization: ' + backend_authorization) | to_json }}
@@ -28,7 +56,7 @@ users:
           - ".*"
         url_prefix:
 {% for host in groups[victoriametrics_cluster_group] %}
-          - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vmselect_http_port }}/select/{{ victoriametrics_cluster_account_id }}/prometheus/"
+          - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vmselect_http_port }}{% if victoriametrics_cluster_diagnostics_enabled %}{{ victoriametrics_cluster_diagnostics_path_prefix }}/vmselect/{{ host }}{% endif %}/select/{{ victoriametrics_cluster_account_id }}/prometheus/"
 {% endfor %}
         headers:
           - {{ ('Authorization: ' + backend_authorization) | to_json }}
@@ -39,7 +67,7 @@ users:
     password: {{ victoriametrics_cluster_password_prometheus | to_json }}
     url_prefix:
 {% for host in groups[victoriametrics_cluster_group] %}
-      - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vminsert_http_port }}/insert/{{ victoriametrics_cluster_account_id }}/prometheus/"
+      - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vminsert_http_port }}{% if victoriametrics_cluster_diagnostics_enabled %}{{ victoriametrics_cluster_diagnostics_path_prefix }}/vminsert/{{ host }}{% endif %}/insert/{{ victoriametrics_cluster_account_id }}/prometheus/"
 {% endfor %}
     headers:
       - {{ ('Authorization: ' + backend_authorization) | to_json }}
@@ -53,7 +81,7 @@ users:
           - "/api/v1/query(_range)?(/.*)?"
         url_prefix:
 {% for host in groups[victoriametrics_cluster_group] %}
-          - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vmselect_http_port }}/select/{{ victoriametrics_cluster_account_id }}/prometheus/"
+          - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vmselect_http_port }}{% if victoriametrics_cluster_diagnostics_enabled %}{{ victoriametrics_cluster_diagnostics_path_prefix }}/vmselect/{{ host }}{% endif %}/select/{{ victoriametrics_cluster_account_id }}/prometheus/"
 {% endfor %}
         headers:
           - {{ ('Authorization: ' + backend_authorization) | to_json }}
@@ -63,7 +91,7 @@ users:
           - "/api/v1/write(/.*)?"
         url_prefix:
 {% for host in groups[victoriametrics_cluster_group] %}
-          - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vminsert_http_port }}/insert/{{ victoriametrics_cluster_account_id }}/prometheus/"
+          - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vminsert_http_port }}{% if victoriametrics_cluster_diagnostics_enabled %}{{ victoriametrics_cluster_diagnostics_path_prefix }}/vminsert/{{ host }}{% endif %}/insert/{{ victoriametrics_cluster_account_id }}/prometheus/"
 {% endfor %}
         headers:
           - {{ ('Authorization: ' + backend_authorization) | to_json }}

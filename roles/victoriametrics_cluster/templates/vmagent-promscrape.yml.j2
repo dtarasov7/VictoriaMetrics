@@ -12,6 +12,23 @@ scrape_configs:
       username: {{ victoriametrics_cluster_backend_username | to_json }}
       password_file: {{ victoriametrics_cluster_backend_password_file | to_json }}
     static_configs:
+{% if victoriametrics_cluster_diagnostics_enabled %}
+      - targets: ["127.0.0.1:{{ victoriametrics_cluster_vmstorage_http_port }}"]
+        labels:
+          __metrics_path__: {{ (victoriametrics_cluster_diagnostics_path_prefix + '/vmstorage/' + inventory_hostname + '/metrics') | to_json }}
+          cluster: "{{ victoriametrics_cluster_name }}"
+          node: "{{ inventory_hostname }}"
+      - targets: ["127.0.0.1:{{ victoriametrics_cluster_vminsert_http_port }}"]
+        labels:
+          __metrics_path__: {{ (victoriametrics_cluster_diagnostics_path_prefix + '/vminsert/' + inventory_hostname + '/metrics') | to_json }}
+          cluster: "{{ victoriametrics_cluster_name }}"
+          node: "{{ inventory_hostname }}"
+      - targets: ["127.0.0.1:{{ victoriametrics_cluster_vmselect_http_port }}"]
+        labels:
+          __metrics_path__: {{ (victoriametrics_cluster_diagnostics_path_prefix + '/vmselect/' + inventory_hostname + '/metrics') | to_json }}
+          cluster: "{{ victoriametrics_cluster_name }}"
+          node: "{{ inventory_hostname }}"
+{% else %}
       - targets:
           - "127.0.0.1:{{ victoriametrics_cluster_vmstorage_http_port }}"
           - "127.0.0.1:{{ victoriametrics_cluster_vminsert_http_port }}"
@@ -19,9 +36,10 @@ scrape_configs:
         labels:
           cluster: "{{ victoriametrics_cluster_name }}"
           node: "{{ inventory_hostname }}"
+{% endif %}
 
   - job_name: "vmagent/{{ inventory_hostname }}"
-    metrics_path: /vmagent/metrics
+    metrics_path: {{ (((victoriametrics_cluster_diagnostics_path_prefix + '/vmagent/' + inventory_hostname) if victoriametrics_cluster_diagnostics_enabled else '/vmagent') + '/metrics') | to_json }}
     basic_auth:
       username: {{ victoriametrics_cluster_backend_username | to_json }}
       password_file: {{ victoriametrics_cluster_backend_password_file | to_json }}
@@ -32,7 +50,7 @@ scrape_configs:
           node: "{{ inventory_hostname }}"
 
   - job_name: "vmalert/{{ inventory_hostname }}"
-    metrics_path: /vmalert/metrics
+    metrics_path: {{ (((victoriametrics_cluster_diagnostics_path_prefix + '/vmalert/' + inventory_hostname) if victoriametrics_cluster_diagnostics_enabled else '/vmalert') + '/metrics') | to_json }}
     basic_auth:
       username: {{ victoriametrics_cluster_backend_username | to_json }}
       password_file: {{ victoriametrics_cluster_backend_password_file | to_json }}

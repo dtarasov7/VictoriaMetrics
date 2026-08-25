@@ -10,6 +10,8 @@
 
 У всех backend-компонентов включена отдельная внутренняя Basic Auth, поэтому прямое подключение к их GUI/API не обходит `vmauth`. GUI `vmagent` и `vmalert` доступны через `vmauth` по `/vmagent/` и `/vmalert/`. Внутренние endpoints самого `vmauth` слушают только `127.0.0.1:8426`.
 
+Опциональный диагностический контур позволяет через любой экземпляр `vmauth` обратиться к строго заданному backend-процессу. Выбор выполняется по пути `/diag/<компонент>/<inventory_hostname>/`, а не экземпляром keepalived/IPVS, поэтому все `vmauth` используют одинаковую таблицу маршрутов из inventory. Диагностический запрос не балансируется и не переключается на другой backend.
+
 Служебный `/health` у компонентов остаётся без авторизации согласно поведению VictoriaMetrics; он возвращает только состояние готовности и не предоставляет GUI, метрики или конфигурацию.
 
 Для единой отказоустойчивой внешней точки входа в трёхузловой кластер нужен внешний L4/L7-балансировщик или DNS над портом `8427` всех узлов. Внутренние порты `8400`, `8401`, `8480`–`8482` не следует публиковать за пределами доверенной сети.
@@ -64,13 +66,17 @@
 | `victoriametrics_cluster_vmagent_scrape_interval` | `15s` | Интервал сбора метрик локальных компонентов |
 | `victoriametrics_cluster_vmalert_http_port` | `8880` | HTTP-порт vmalert |
 | `victoriametrics_cluster_vmalert_notifier_urls` | `[]` | URL Alertmanager |
+| `victoriametrics_cluster_diagnostics_enabled` | `false` | Включить адресные диагностические маршруты через `vmauth` |
+| `victoriametrics_cluster_diagnostics_path_prefix` | `/diag` | Общий URL-префикс диагностических маршрутов |
 | `victoriametrics_cluster_vmauth_grafana_username` | `grafana` | Read-only пользователь Grafana |
 | `victoriametrics_cluster_vmauth_prometheus_username` | `prometheus` | Write-only пользователь Prometheus/vmagent |
 | `victoriametrics_cluster_vmauth_vmalert_username` | `vmalert` | Внутренний пользователь vmalert |
+| `victoriametrics_cluster_vmauth_diagnostics_username` | `diagnostics` | Пользователь адресной диагностики backend-компонентов |
 | `victoriametrics_cluster_backend_username` | `victoriametrics-internal` | Пользователь прямых backend-портов |
 | `victoriametrics_cluster_password_grafana` | `CHANGE_ME` | Пароль Grafana, минимум 12 символов |
 | `victoriametrics_cluster_password_prometheus` | `CHANGE_ME` | Отдельный пароль Prometheus, минимум 12 символов |
 | `victoriametrics_cluster_password_vmalert` | `CHANGE_ME` | Отдельный пароль vmalert |
+| `victoriametrics_cluster_password_diagnostics` | `CHANGE_ME` | Отдельный пароль диагностики, минимум 12 символов |
 | `victoriametrics_cluster_password_backend` | `CHANGE_ME` | Внутренний пароль backend-компонентов |
 | `victoriametrics_cluster_https` | `false` | TLS termination на vmauth |
 | `victoriametrics_cluster_local_certs_path` | `./certs/` | Локальный источник сертификатов |
@@ -142,11 +148,14 @@ vm03 ansible_host=10.20.30.13
 victoriametrics_cluster_mode=ha
 victoriametrics_cluster_name=production
 victoriametrics_auto_remove_config=true
+victoriametrics_cluster_https=true
+victoriametrics_cluster_diagnostics_enabled=true
 victoriametrics_cluster_packages=["victoria-metrics-cluster-redos7"]
 victoriametrics_cluster_package_version=1.148.0-1
 victoriametrics_cluster_password_grafana={{ vault_vm_grafana_password }}
 victoriametrics_cluster_password_prometheus={{ vault_vm_prometheus_password }}
 victoriametrics_cluster_password_vmalert={{ vault_vm_vmalert_password }}
+victoriametrics_cluster_password_diagnostics={{ vault_vm_diagnostics_password }}
 victoriametrics_cluster_password_backend={{ vault_vm_backend_password }}
 ```
 
@@ -200,6 +209,31 @@ remote_write:
 
 Для Grafana создайте datasource типа Prometheus с URL `https://victoriametrics.example.net`, Basic Auth username `grafana` и соответствующим паролем. Дописывать `/select/0/prometheus` не нужно: это делает `vmauth`. С той же учётной записью GUI доступны по `/vmagent/` и `/vmalert/`.
 
+## Адресная диагностика компонентов
+
+Для маршрутизации через HTTPS VIP к конкретному экземпляру задайте отдельный секрет и включите диагностический контур:
+
+```yaml
+victoriametrics_cluster_https: true
+victoriametrics_cluster_diagnostics_enabled: true
+victoriametrics_cluster_vmauth_diagnostics_username: diagnostics
+victoriametrics_cluster_password_diagnostics: "{{ vault_vm_diagnostics_password }}"
+```
+
+Роль создаёт маршруты для `vmagent`, `vmalert`, `vmstorage`, `vminsert` и `vmselect` на каждом узле. Идентификатор узла в URL совпадает с `inventory_hostname`:
+
+```text
+https://vmauth-vip.local/diag/vmagent/vm01/
+https://vmauth-vip.local/diag/vmalert/vm02/
+https://vmauth-vip.local/diag/vmstorage/vm03/
+https://vmauth-vip.local/diag/vminsert/vm01/
+https://vmauth-vip.local/diag/vmselect/vm02/
+```
+
+Keepalived/IPVS может передать HTTPS-запрос любому работоспособному `vmauth`: каждый из них получает полную таблицу адресных маршрутов и направляет запрос на `victoriametrics_cluster_node_address`, `ansible_host` или inventory hostname выбранного узла. Для маршрута задан ровно один backend, поэтому недоступность выбранного экземпляра возвращает ошибку и не приводит к переключению на соседний узел.
+
+При включении функции роль задаёт backend-компонентам соответствующие `-http.pathPrefix=/diag/<компонент>/<inventory_hostname>`, обновляет встроенные scrape jobs и штатные балансируемые маршруты. Соединение `браузер → vmauth` защищается существующим TLS, а `vmauth → backend` остаётся HTTP. Диагностическая учётная запись получает доступ ко всему HTTP-интерфейсу перечисленных компонентов, поэтому её пароль должен храниться в Ansible Vault/HashiCorp Vault и использоваться только через HTTPS. Inventory hostnames для этой функции ограничены символами `A-Z`, `a-z`, `0-9`, `.`, `_` и `-`.
+
 ## TLS
 
 При `victoriametrics_cluster_https: true` роль устанавливает CA, сертификат и ключ в `/etc/victoriametrics/ssl` и включает TLS на `vmauth`. Источник выбирается только переменными:
@@ -226,7 +260,7 @@ remote_write:
 
 ## Molecule
 
-Сценарий `molecule/default` проверяет режим `ha` на трёх systemd-контейнерах: идемпотентность, отдельное имя кластера, шесть сервисов, защиту прямых GUI, обработку `victoriametrics_*` переменных и controller-файлов, запись через `vmauth`/`vminsert`, recording rule через `vmalert` и чтение после остановки одного `vmstorage` и `vmselect`. Сценарий `molecule/single_host` проверяет запуск всех компонентов с RF=1, TLS на `vmauth`, HTTPS-сбор его метрик, запись и чтение на одном узле.
+Сценарий `molecule/default` проверяет режим `ha` на трёх systemd-контейнерах: идемпотентность, отдельное имя кластера, шесть сервисов, защиту прямых GUI, одинаковую адресную маршрутизацию к выбранному backend через каждый `vmauth`, обработку `victoriametrics_*` переменных и controller-файлов, запись через `vmauth`/`vminsert`, recording rule через `vmalert` и чтение после остановки одного `vmstorage` и `vmselect`. Сценарий `molecule/single_host` проверяет запуск всех компонентов с RF=1, TLS на `vmauth`, HTTPS-сбор его метрик, диагностический доступ через HTTPS, запись и чтение на одном узле.
 
 ```bash
 cd roles/victoriametrics_cluster

@@ -56,6 +56,36 @@
       Prometheus, vmalert, and backend HTTP authentication.
   no_log: "{{ victoriametrics_cluster_no_log }}"
 
+- name: pre-req.yml - Validate diagnostic routing settings
+  ansible.builtin.assert:
+    that:
+      - victoriametrics_cluster_diagnostics_path_prefix is match('^/[A-Za-z0-9._/-]+$')
+      - not victoriametrics_cluster_diagnostics_path_prefix.endswith('/')
+      - "'/../' not in (victoriametrics_cluster_diagnostics_path_prefix + '/')"
+      - >-
+        groups[victoriametrics_cluster_group]
+        | select('match', '^[A-Za-z0-9._-]+$')
+        | list
+        | length == groups[victoriametrics_cluster_group] | length
+      - victoriametrics_cluster_vmauth_diagnostics_username | length > 0
+      - victoriametrics_cluster_vmauth_diagnostics_username not in
+        [victoriametrics_cluster_vmauth_grafana_username,
+         victoriametrics_cluster_vmauth_prometheus_username,
+         victoriametrics_cluster_vmauth_vmalert_username,
+         victoriametrics_cluster_backend_username]
+      - victoriametrics_cluster_password_diagnostics | length >= 12
+      - victoriametrics_cluster_password_diagnostics != 'CHANGE_ME'
+      - victoriametrics_cluster_password_diagnostics not in
+        [victoriametrics_cluster_password_grafana,
+         victoriametrics_cluster_password_prometheus,
+         victoriametrics_cluster_password_vmalert,
+         victoriametrics_cluster_password_backend]
+    fail_msg: >-
+      Diagnostic routing requires a safe path prefix, URL-safe inventory hostnames,
+      and a distinct diagnostics username and password of at least 12 characters.
+  no_log: "{{ victoriametrics_cluster_no_log }}"
+  when: victoriametrics_cluster_diagnostics_enabled | bool
+
 - name: pre-req.yml - Validate certificate contents
   ansible.builtin.assert:
     that:

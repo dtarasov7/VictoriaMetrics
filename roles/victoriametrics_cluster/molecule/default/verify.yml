@@ -6,6 +6,7 @@
     victoriametrics_cluster_password_grafana: "molecule-grafana-read"
     victoriametrics_cluster_password_prometheus: "molecule-prometheus-write"
     victoriametrics_cluster_password_vmalert: "molecule-vmalert-access"
+    victoriametrics_cluster_password_diagnostics: "molecule-diagnostics-access"
     victoriametrics_cluster_password_backend: "molecule-backend-http"
   tasks:
     - name: verify.yml - Read service states
@@ -186,11 +187,11 @@
         url: "{{ item }}"
         status_code: 401
       loop:
-        - "http://127.0.0.1:8482/"
-        - "http://127.0.0.1:8480/"
-        - "http://127.0.0.1:8481/"
-        - "http://127.0.0.1:8429/vmagent/"
-        - "http://127.0.0.1:8880/vmalert/"
+        - "http://127.0.0.1:8482/diag/vmstorage/{{ inventory_hostname }}/"
+        - "http://127.0.0.1:8480/diag/vminsert/{{ inventory_hostname }}/"
+        - "http://127.0.0.1:8481/diag/vmselect/{{ inventory_hostname }}/"
+        - "http://127.0.0.1:8429/diag/vmagent/{{ inventory_hostname }}/"
+        - "http://127.0.0.1:8880/diag/vmalert/{{ inventory_hostname }}/"
 
     - name: verify.yml - Access proxied GUI endpoints with the Grafana account
       ansible.builtin.uri:
@@ -204,6 +205,29 @@
         - "http://127.0.0.1:8427/vmalert/"
       run_once: true
       no_log: true
+
+    - name: verify.yml - Access a specific backend instance through every vmauth
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:8427/diag/{{ item }}/vm-node-2/flags"
+        user: diagnostics
+        password: "{{ victoriametrics_cluster_password_diagnostics }}"
+        force_basic_auth: true
+        return_content: true
+        status_code: 200
+      loop:
+        - vmagent
+        - vmalert
+        - vmstorage
+      register: victoriametrics_cluster_verify_diagnostic_routes
+      no_log: true
+
+    - name: verify.yml - Assert diagnostic routes preserve the selected instance prefix
+      ansible.builtin.assert:
+        that:
+          - "('/diag/' + item.item + '/vm-node-2') in item.content"
+      loop: "{{ victoriametrics_cluster_verify_diagnostic_routes.results }}"
+      loop_control:
+        label: "{{ item.item }}"
 
     - name: verify.yml - Read managed configuration directories
       ansible.builtin.stat:

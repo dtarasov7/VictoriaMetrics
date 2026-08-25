@@ -8,6 +8,7 @@ skinparam packageStyle rectangle
 skinparam defaultTextAlignment center
 
 actor "Пользователи Grafana" as grafana
+actor "Инженер диагностики" as diagnostics
 component "Prometheus / клиенты remote write" as prometheus
 cloud "Цели сбора метрик" as targets
 component "Alertmanager" as alertmanager
@@ -33,6 +34,7 @@ package "Кластер VictoriaMetrics\n(режим ha или single_host)" {
 }
 
 grafana --> vmauth : Запросы и доступ к GUI\nBasic Auth: grafana
+diagnostics --> vmauth : HTTPS /diag/<компонент>/<узел>/\nBasic Auth: diagnostics
 prometheus --> vmauth : Remote write\nBasic Auth: prometheus
 targets --> vmagent : Сбор метрик Prometheus
 vmagent --> vmauth : Remote write\nBasic Auth: prometheus
@@ -41,6 +43,7 @@ vmauth --> vminsert : Запросы записи
 vmauth --> vmselect : Запросы чтения и remote read
 vmauth --> vmagent : Проксированный GUI vmagent
 vmauth --> vmalert : Проксированный GUI vmalert
+vmauth --> vmstorage : Адресная HTTP-диагностика
 
 vminsert --> vmstorage : Распределение записи\nreplicationFactor=2 в ha\nreplicationFactor=1 в single_host
 vmselect --> vmstorage : Распределённое чтение
@@ -56,6 +59,7 @@ vmalert --> alertmanager : Отправка уведомлений
 
 note right of vmauth
   Внешние клиенты обращаются только к vmauth.
+  Любой vmauth выбирает конкретный backend по /diag/...
   HTTP-интерфейсы backend-компонентов защищены
   отдельной внутренней учётной записью Basic Auth.
 end note

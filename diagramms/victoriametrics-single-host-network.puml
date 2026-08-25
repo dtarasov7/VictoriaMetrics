@@ -9,6 +9,7 @@ skinparam defaultTextAlignment center
 cloud "Client network" as clients {
   component "Grafana" as grafana
   component "Prometheus\nremote write" as prometheus
+  component "Diagnostics browser" as diagnostics
 }
 component "Public endpoint\n(optional reverse proxy or DNS)" as public_endpoint
 cloud "Scrape targets" as targets
@@ -25,6 +26,7 @@ node "Single VictoriaMetrics VM\nOne IP address\nmode: single_host, replicationF
 
 grafana --> public_endpoint : HTTPS / HTTP
 prometheus --> public_endpoint : HTTPS / HTTP remote write
+diagnostics --> public_endpoint : HTTPS /diag/<component>/<node>/
 public_endpoint --> vmauth : TCP 8427
 
 targets --> vmagent : Prometheus scrape\ntarget-specific ports
@@ -36,6 +38,7 @@ vmauth --> vmagent : GUI proxy\nhost address:8429
 vmauth --> vmalert : GUI proxy\nhost address:8880
 vmauth --> vminsert : Writes\nhost address:8480
 vmauth --> vmselect : Queries\nhost address:8481
+vmauth --> vmstorage : Per-instance diagnostics\nHTTP via /diag/vmstorage/<node>/
 vminsert --> vmstorage : host address:8400
 vmselect --> vmstorage : host address:8401
 
@@ -44,6 +47,7 @@ legend bottom
   | Public | TCP 8427 only; TLS may terminate at vmauth or a reverse proxy |
   | Keep private | TCP 8400, 8401, 8429, 8480, 8481, 8482 and 8880 |
   | Loopback only | vmauth internal endpoint TCP 8426 |
+  | Per-instance diagnostics | HTTPS to vmauth; HTTP to the selected backend via /diag/<component>/<node>/ |
   | Availability | All components share one failure domain; there is no host-level HA |
 endlegend
 
