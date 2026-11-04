@@ -14,12 +14,12 @@ victoriametrics_cluster_supported_distributions:
   - "REDOS"
 victoriametrics_cluster_minimum_os_major_version: 7
 
-# Package installation. Override the package name/version for the RedOS 7 repo.
+# Package installation. Product version is independent of the operating system.
 victoriametrics_cluster_manage_package: true
 victoriametrics_cluster_packages:
   - "victoria-metrics-cluster"
   - "victoria-metrics-cluster-utils"
-victoriametrics_cluster_package_version: ""
+victoriametrics_cluster_version: "1.130.0"
 victoriametrics_cluster_versionlock_enabled: true
 victoriametrics_cluster_versionlock_package: "yum-plugin-versionlock"
 victoriametrics_cluster_prerequisite_packages:
@@ -73,20 +73,22 @@ victoriametrics_cluster_vmalert_http_port: 8880
 
 # Component settings
 victoriametrics_cluster_retention_period: "12"
-victoriametrics_cluster_dedup_min_scrape_interval: "1ms"
+# HA scrape and rule evaluation share a 15s data resolution.
+# Apply another window only after coordinating all input streams.
+victoriametrics_cluster_dedup_min_scrape_interval: "15s"
 victoriametrics_cluster_vmstorage_extra_args: []
 victoriametrics_cluster_vminsert_extra_args: []
 victoriametrics_cluster_vmselect_extra_args: []
 victoriametrics_cluster_vmauth_extra_args: []
 victoriametrics_cluster_vmagent_extra_args: []
 victoriametrics_cluster_vmalert_extra_args: []
-victoriametrics_cluster_diagnostics_enabled: false
+victoriametrics_cluster_diagnostics_enabled: true
 victoriametrics_cluster_diagnostics_path_prefix: "/diag"
 victoriametrics_cluster_vmagent_scrape_interval: "15s"
 victoriametrics_cluster_vmagent_config_check_interval: "30s"
 victoriametrics_cluster_vmagent_file_sd_check_interval: "30s"
 victoriametrics_cluster_vmagent_remote_write_url: >-
-  {{ 'https://' + inventory_hostname if victoriametrics_cluster_https else 'http://127.0.0.1' }}:{{ victoriametrics_cluster_vmauth_http_port }}/api/v1/write
+  {{ 'https://' + inventory_hostname if (victoriametrics_cluster_vmauth_tls_enabled | bool) else 'http://127.0.0.1' }}:{{ victoriametrics_cluster_vmauth_http_port }}/api/v1/write
 victoriametrics_cluster_vmagent_remote_write_tls_server_name: "{{ inventory_hostname }}"
 victoriametrics_cluster_vmauth_scrape_tls_server_name: "{{ inventory_hostname }}"
 
@@ -104,6 +106,7 @@ victoriametrics_cluster_managed_alert_rules_file: >-
 victoriametrics_cluster_managed_recording_rules_file: >-
   {{ victoriametrics_cluster_vmalert_recording_rules_dir }}/ansible_managed.records
 
+victoriametrics_cluster_vmalert_evaluation_interval: "15s"
 victoriametrics_cluster_vmalert_config_check_interval: "30s"
 victoriametrics_cluster_vmalert_rule_patterns:
   - "{{ victoriametrics_cluster_vmalert_recording_rules_dir }}/*.yml"
@@ -114,7 +117,7 @@ victoriametrics_cluster_vmalert_rule_patterns:
   - "{{ victoriametrics_cluster_vmalert_alert_rules_dir }}/*.rules"
 victoriametrics_cluster_vmalert_notifier_urls: []
 victoriametrics_cluster_vmauth_url: >-
-  {{ 'https://' + inventory_hostname if victoriametrics_cluster_https else 'http://127.0.0.1' }}:{{ victoriametrics_cluster_vmauth_http_port }}
+  {{ 'https://' + inventory_hostname if (victoriametrics_cluster_vmauth_tls_enabled | bool) else 'http://127.0.0.1' }}:{{ victoriametrics_cluster_vmauth_http_port }}
 victoriametrics_cluster_vmalert_datasource_url: "{{ victoriametrics_cluster_vmauth_url }}"
 victoriametrics_cluster_vmalert_remote_read_url: "{{ victoriametrics_cluster_vmauth_url }}"
 victoriametrics_cluster_vmalert_remote_write_url: "{{ victoriametrics_cluster_vmauth_url }}"
@@ -125,6 +128,10 @@ victoriametrics_cluster_vmauth_grafana_username: "grafana"
 victoriametrics_cluster_vmauth_prometheus_username: "prometheus"
 victoriametrics_cluster_vmauth_vmalert_username: "vmalert"
 victoriametrics_cluster_vmauth_diagnostics_username: "diagnostics"
+# Browser access is separate from the Grafana datasource service account.
+victoriametrics_cluster_vmauth_gui_enabled: true
+victoriametrics_cluster_vmauth_gui_username: "gui"
+victoriametrics_cluster_password_gui: "CHANGE_ME"
 victoriametrics_cluster_backend_username: "victoriametrics-internal"
 victoriametrics_cluster_password_grafana: "CHANGE_ME"
 victoriametrics_cluster_password_prometheus: "CHANGE_ME"
@@ -145,11 +152,69 @@ victoriametrics_cluster_hashi_vault_path_password: >-
 #   {{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_password + ':vmalert') }}
 # victoriametrics_cluster_password_diagnostics: >-
 #   {{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_password + ':diagnostics') }}
+# victoriametrics_cluster_password_gui: >-
+#   {{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_password + ':gui') }}
 # victoriametrics_cluster_password_backend: >-
 #   {{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_password + ':backend') }}
 victoriametrics_cluster_no_log: true
 
-# Optional TLS termination on vmauth. Empty Vault path selects local controller files.
+# Inventory-driven read-only users and controller-side preview (not Ansible --check).
+victoriametrics_cluster_vmauth_read_users: []
+victoriametrics_cluster_vmauth_max_policy_branches: 64
+victoriametrics_cluster_vmauth_dry: false
+victoriametrics_cluster_vmauth_dry_report: "{{ playbook_dir }}/vmauth-dry/{{ inventory_hostname }}.json"
+
+# Personal administrative access. Override the list with [] to remove all administrators.
+# All supported permissions are enumerated explicitly, including destructive operations.
+victoriametrics_cluster_password_admin_vim: "CHANGE_ME"
+victoriametrics_cluster_password_admin_api: "CHANGE_ME"
+victoriametrics_cluster_vmauth_admin_users:
+  - username: admin-vim
+    password: "{{ victoriametrics_cluster_password_admin_vim }}"
+    permissions:
+      - snapshots_read
+      - snapshots_create
+      - snapshots_delete
+      - series_delete
+      - cache_reset
+      - force_merge
+      - force_flush
+      - reload_vmagent
+      - reload_vmalert
+      - profiling_read
+# Independent operation keys derived from a dedicated secret, never the backend password.
+# Override this whole mapping with independently stored secrets if required.
+victoriametrics_cluster_admin_keys:
+  snapshot: "{{ (victoriametrics_cluster_password_admin_api ~ ':snapshot') | hash('sha256') }}"
+  delete_series: "{{ (victoriametrics_cluster_password_admin_api ~ ':delete_series') | hash('sha256') }}"
+  force_merge: "{{ (victoriametrics_cluster_password_admin_api ~ ':force_merge') | hash('sha256') }}"
+  force_flush: "{{ (victoriametrics_cluster_password_admin_api ~ ':force_flush') | hash('sha256') }}"
+  reset_cache: "{{ (victoriametrics_cluster_password_admin_api ~ ':reset_cache') | hash('sha256') }}"
+  reload: "{{ (victoriametrics_cluster_password_admin_api ~ ':reload') | hash('sha256') }}"
+  profiling: "{{ (victoriametrics_cluster_password_admin_api ~ ':profiling') | hash('sha256') }}"
+# HashiCorp Vault alternatives:
+# victoriametrics_cluster_password_admin_vim: "{{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_password + ':admin-vim') }}"
+# victoriametrics_cluster_password_admin_api: "{{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_password + ':admin-api') }}"
+
+# Access logging is available only on 1.146.0, explicitly selected per active username.
+victoriametrics_cluster_vmauth_access_log_users: []
+victoriametrics_cluster_vmauth_access_log_skip_status_codes: []
+# WARNING: upstream logs submitted auth tokens verbatim when this flag is enabled.
+victoriametrics_cluster_vmauth_log_invalid_auth_tokens: false
+victoriametrics_cluster_vmauth_auth_errors_alert_enabled: false
+victoriametrics_cluster_vmauth_auth_errors_alert_window: "5m"
+victoriametrics_cluster_vmauth_auth_errors_alert_threshold: 0
+victoriametrics_cluster_vmauth_auth_errors_alert_for: "0s"
+
+# Independent TLS controls. https remains a compatibility default for vmauth.
+victoriametrics_cluster_vmauth_tls_enabled: "{{ victoriametrics_cluster_https }}"
+victoriametrics_cluster_internal_http_tls_enabled: false
+victoriametrics_cluster_tls_required: >-
+  {{ (victoriametrics_cluster_vmauth_tls_enabled | bool) or
+     (victoriametrics_cluster_internal_http_tls_enabled | bool) }}
+victoriametrics_cluster_internal_http_scheme: "{{ 'https' if (victoriametrics_cluster_internal_http_tls_enabled | bool) else 'http' }}"
+
+# TLS certificates. Empty Vault path selects local controller files.
 victoriametrics_cluster_https: false
 victoriametrics_cluster_hashi_vault_path: ""
 # victoriametrics_cluster_hashi_vault_path: >-
@@ -164,7 +229,7 @@ victoriametrics_cluster_local_certs_path: "./certs/"
 victoriametrics_cluster_certificate_items:
   - name: "{{ victoriametrics_cluster_cacertfile | basename }}"
     content: >-
-      {% if not victoriametrics_cluster_https %}
+      {% if not (victoriametrics_cluster_tls_required | bool) %}
       {% elif victoriametrics_cluster_hashi_vault_path_certificates | length > 0 %}
       {{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_root + (victoriametrics_cluster_cacertfile | basename)) }}
       {% else %}
@@ -172,7 +237,7 @@ victoriametrics_cluster_certificate_items:
       {% endif %}
   - name: "{{ victoriametrics_cluster_certfile | basename }}"
     content: >-
-      {% if not victoriametrics_cluster_https %}
+      {% if not (victoriametrics_cluster_tls_required | bool) %}
       {% elif victoriametrics_cluster_hashi_vault_path_certificates | length > 0 %}
       {{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_certificates + (victoriametrics_cluster_certfile | basename)) }}
       {% else %}
@@ -180,13 +245,13 @@ victoriametrics_cluster_certificate_items:
       {% endif %}
   - name: "{{ victoriametrics_cluster_cerkeyfile | basename }}"
     content: >-
-      {% if not victoriametrics_cluster_https %}
+      {% if not (victoriametrics_cluster_tls_required | bool) %}
       {% elif victoriametrics_cluster_hashi_vault_path_certificates | length > 0 %}
       {{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_certificates + (victoriametrics_cluster_cerkeyfile | basename)) }}
       {% else %}
       {{ lookup('file', victoriametrics_cluster_local_certs_path + victoriametrics_cluster_cerkeyfile, errors='ignore') }}
       {% endif %}
-# The SSL tasks consume this list. Keep it empty with TLS disabled so certificate
+# The SSL tasks consume this list. Keep it empty with both TLS switches off so certificate
 # lookups, validation, and file deployment are skipped as a single operation.
 victoriametrics_cluster_certificates: >-
-  {{ victoriametrics_cluster_certificate_items if victoriametrics_cluster_https else [] }}
+  {{ victoriametrics_cluster_certificate_items if (victoriametrics_cluster_tls_required | bool) else [] }}

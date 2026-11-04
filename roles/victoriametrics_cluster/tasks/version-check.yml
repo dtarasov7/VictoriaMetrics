@@ -1,0 +1,26 @@
+---
+- name: version-check.yml - Read installed component versions
+  ansible.builtin.command:
+    argv:
+      - "{{ lookup('vars', 'victoriametrics_cluster_' + item + '_binary') }}"
+      - "-version"
+  loop: "{{ victoriametrics_cluster_version_check_components | default(victoriametrics_cluster_components) }}"
+  register: victoriametrics_cluster_binary_versions
+  changed_when: false
+  check_mode: false
+
+- name: version-check.yml - Verify installed OSS binaries match inventory
+  ansible.builtin.assert:
+    that:
+      - >-
+        (item.stdout + item.stderr) is search(
+          '(^|[^0-9.])v?' + (victoriametrics_cluster_version | regex_escape) + '([^0-9.]|$)')
+      - "'enterprise' not in ((item.stdout + item.stderr) | lower)"
+    fail_msg: >-
+      {{ item.item }} must be VictoriaMetrics OSS {{ victoriametrics_cluster_version }};
+      detected: {{ item.stdout }} {{ item.stderr }}.
+      Install the selected version before applying configuration.
+    quiet: true
+  loop: "{{ victoriametrics_cluster_binary_versions.results }}"
+  loop_control:
+    label: "{{ item.item }}"

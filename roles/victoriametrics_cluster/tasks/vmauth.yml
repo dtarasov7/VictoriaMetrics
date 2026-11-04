@@ -1,0 +1,216 @@
+---
+- name: vmauth.yml - Check installed binaries before applying configuration
+  ansible.builtin.import_tasks: version-check.yml
+  vars:
+    victoriametrics_cluster_version_check_components: >-
+      {{ ['vmauth'] if 'vmauth' in ansible_run_tags else victoriametrics_cluster_components }}
+  when: not (victoriametrics_cluster_vmauth_dry | bool)
+
+- name: vmauth.yml - Validate built-in accounts and routes
+  ansible.builtin.import_tasks: vmauth-validate.yml
+
+- name: vmauth.yml - Validate preview paths and filter settings
+  ansible.builtin.assert:
+    that:
+      - inventory_hostname is match('^[A-Za-z0-9._-]+$')
+      - victoriametrics_cluster_vmauth_dry_report is match('^/')
+      - victoriametrics_cluster_vmauth_read_users | length == 0 or not (victoriametrics_cluster_vmselect_extra_args | select('search', 'search.ignoreExtraFiltersAtLabelsAPI') | list | length > 0)
+    fail_msg: >-
+      Use a safe inventory hostname and an absolute dry report path.
+      Do not override search.ignoreExtraFiltersAtLabelsAPI with read-only users.
+
+- name: vmauth.yml - Compile and validate read-only access policies
+  ansible.builtin.set_fact:
+    victoriametrics_cluster_vmauth_policy_validation: >-
+      {{ victoriametrics_cluster_vmauth_read_users | victoriametrics_validate_users(
+         [victoriametrics_cluster_vmauth_grafana_username,
+          victoriametrics_cluster_vmauth_prometheus_username,
+          victoriametrics_cluster_vmauth_vmalert_username,
+          victoriametrics_cluster_vmauth_diagnostics_username,
+          victoriametrics_cluster_vmauth_gui_username,
+          victoriametrics_cluster_backend_username] + (victoriametrics_cluster_vmauth_compiled_admin_users | map(attribute='username') | list),
+         victoriametrics_cluster_vmauth_max_policy_branches) }}
+  no_log: true
+
+- name: vmauth.yml - Report invalid access policy fields
+  ansible.builtin.assert:
+    that: victoriametrics_cluster_vmauth_policy_validation.valid
+    fail_msg: "{{ victoriametrics_cluster_vmauth_policy_validation.error }}"
+    quiet: true
+
+- name: vmauth.yml - Set compiled read-only accounts
+  ansible.builtin.set_fact:
+    victoriametrics_cluster_vmauth_compiled_users: "{{ victoriametrics_cluster_vmauth_policy_validation.users }}"
+  no_log: true
+
+- name: vmauth.yml - Require existing enabled users for access logging
+  ansible.builtin.assert:
+    that:
+      - item is string
+      - item in ([victoriametrics_cluster_vmauth_grafana_username, victoriametrics_cluster_vmauth_prometheus_username, victoriametrics_cluster_vmauth_vmalert_username] + ([victoriametrics_cluster_vmauth_diagnostics_username] if (victoriametrics_cluster_diagnostics_enabled | bool) else []) + ([victoriametrics_cluster_vmauth_gui_username] if (victoriametrics_cluster_vmauth_gui_enabled | bool) else []) + (victoriametrics_cluster_vmauth_compiled_users | map(attribute='username') | list) + (victoriametrics_cluster_vmauth_compiled_admin_users | map(attribute='username') | list))
+    fail_msg: "Access log username must refer to an existing enabled vmauth account."
+  loop: "{{ victoriametrics_cluster_vmauth_access_log_users }}"
+
+- name: vmauth.yml - Verify backend protection before a vmauth-only update
+  ansible.builtin.include_tasks:
+    file: admin-backend-check.yml
+    apply:
+      tags: [vmauth, config]
+  loop: "{{ victoriametrics_cluster_vmauth_compiled_admin_users | map(attribute='routes') | flatten | map(attribute='node') | unique | list }}"
+  loop_control:
+    loop_var: victoriametrics_cluster_admin_check_node
+  when:
+    - "'vmauth' in ansible_run_tags"
+    - not (victoriametrics_cluster_vmauth_dry | bool)
+    - victoriametrics_cluster_vmauth_compiled_admin_users | length > 0
+
+- name: vmauth.yml - Render the complete desired vmauth configuration
+  ansible.builtin.set_fact:
+    victoriametrics_cluster_vmauth_desired:
+      vmauth.yml: "{{ lookup('ansible.builtin.template', 'vmauth.yml.j2') | from_yaml }}"
+      vmauth.env: "{{ lookup('ansible.builtin.template', 'component.env.j2') }}"
+      vmauth.service: "{{ lookup('ansible.builtin.template', 'component.service.j2') }}"
+    victoriametrics_cluster_vmauth_current: {}
+  vars:
+    item: vmauth
+  no_log: true
+
+- name: vmauth.yml - Inspect existing files for preview
+  ansible.builtin.stat:
+    path: "{{ item.path }}"
+  loop:
+    - {name: vmauth.yml, path: "{{ victoriametrics_cluster_config_dir }}/vmauth.yml"}
+    - {name: vmauth.env, path: "{{ victoriametrics_cluster_config_dir }}/vmauth.env"}
+    - {name: vmauth.service, path: "{{ victoriametrics_cluster_systemd_dir }}/vmauth.service"}
+  register: victoriametrics_cluster_vmauth_preview_files
+  when: victoriametrics_cluster_vmauth_dry | bool
+
+- name: vmauth.yml - Read existing files for preview
+  ansible.builtin.slurp:
+    src: "{{ item.item.path }}"
+  loop: "{{ victoriametrics_cluster_vmauth_preview_files.results | default([]) }}"
+  when:
+    - victoriametrics_cluster_vmauth_dry | bool
+    - item.stat.exists | default(false)
+  register: victoriametrics_cluster_vmauth_preview_content
+  no_log: true
+
+- name: vmauth.yml - Collect existing configuration for preview
+  ansible.builtin.set_fact:
+    victoriametrics_cluster_vmauth_current: >-
+      {{ victoriametrics_cluster_vmauth_current | combine({item.item.item.name:
+         ((item.content | b64decode | from_yaml) if item.item.item.name == 'vmauth.yml'
+          else (item.content | b64decode))}) }}
+  loop: "{{ victoriametrics_cluster_vmauth_preview_content.results | default([]) }}"
+  when:
+    - victoriametrics_cluster_vmauth_dry | bool
+    - item.content is defined
+  no_log: true
+
+- name: vmauth.yml - Inspect TLS files for preview
+  ansible.builtin.stat:
+    path: "{{ victoriametrics_cluster_ssl_dir }}/{{ item.name }}"
+    checksum_algorithm: sha256
+  loop: "{{ victoriametrics_cluster_certificates }}"
+  when: victoriametrics_cluster_vmauth_dry | bool
+  register: victoriametrics_cluster_vmauth_preview_certs
+  no_log: true
+
+- name: vmauth.yml - Include TLS file changes in preview
+  ansible.builtin.set_fact:
+    victoriametrics_cluster_vmauth_current: >-
+      {{ victoriametrics_cluster_vmauth_current | combine({
+         'certificates': (victoriametrics_cluster_vmauth_current.certificates | default({})) |
+           combine({item.item.name: item.stat.checksum | default('unreadable')}
+                   if item.stat.exists else {})}) }}
+    victoriametrics_cluster_vmauth_desired: >-
+      {{ victoriametrics_cluster_vmauth_desired | combine({
+         'certificates': (victoriametrics_cluster_vmauth_desired.certificates | default({})) |
+           combine({item.item.name: item.item.content | victoriametrics_certificate_checksum})}) }}
+  loop: "{{ victoriametrics_cluster_vmauth_preview_certs.results | default([]) }}"
+  when:
+    - victoriametrics_cluster_vmauth_dry | bool
+    - item.stat is defined
+  no_log: true
+
+- name: vmauth.yml - Write controller-side dry report
+  when: victoriametrics_cluster_vmauth_dry | bool
+  delegate_to: localhost
+  become: false
+  check_mode: false
+  block:
+    - name: vmauth.yml - Inspect the controller report directory
+      ansible.builtin.stat:
+        path: "{{ victoriametrics_cluster_vmauth_dry_report | dirname }}"
+      register: victoriametrics_cluster_vmauth_report_directory
+
+    - name: vmauth.yml - Create the private report directory
+      ansible.builtin.file:
+        path: "{{ victoriametrics_cluster_vmauth_dry_report | dirname }}"
+        state: directory
+        mode: "0700"
+      when: not victoriametrics_cluster_vmauth_report_directory.stat.exists
+
+    - name: vmauth.yml - Save additions removals and changes
+      ansible.builtin.copy:
+        content: >-
+          {{ victoriametrics_cluster_vmauth_current |
+             victoriametrics_vmauth_report(victoriametrics_cluster_vmauth_desired, inventory_hostname) |
+             to_nice_json }}
+        dest: "{{ victoriametrics_cluster_vmauth_dry_report }}"
+        mode: "0600"
+      diff: false
+
+- name: vmauth.yml - Apply vmauth configuration
+  when: not (victoriametrics_cluster_vmauth_dry | bool)
+  block:
+    - name: vmauth.yml - Install vmauth TLS files for tagged runs
+      ansible.builtin.include_tasks:
+        file: ssl.yml
+        apply:
+          tags: [vmauth, config]
+      vars:
+        victoriametrics_cluster_ssl_restart_components: [vmauth]
+      when:
+        - victoriametrics_cluster_tls_required | bool
+        - "'vmauth' in ansible_run_tags or 'config' in ansible_run_tags"
+
+    - name: vmauth.yml - Validate candidate and atomically deploy authorization config
+      ansible.builtin.copy:
+        content: "{{ victoriametrics_cluster_vmauth_desired['vmauth.yml'] | to_nice_yaml(indent=2, sort_keys=False) }}"
+        dest: "{{ victoriametrics_cluster_config_dir }}/vmauth.yml"
+        owner: "{{ victoriametrics_cluster_user }}"
+        group: "{{ victoriametrics_cluster_group_name }}"
+        mode: "0600"
+        backup: true
+        validate: "{{ victoriametrics_cluster_vmauth_binary }} -auth.config=%s -dryRun"
+      notify: victoriametrics_cluster restart vmauth
+      diff: false
+      no_log: true
+
+    - name: vmauth.yml - Deploy vmauth environment
+      ansible.builtin.copy:
+        content: "{{ victoriametrics_cluster_vmauth_desired['vmauth.env'] }}"
+        dest: "{{ victoriametrics_cluster_config_dir }}/vmauth.env"
+        owner: root
+        group: "{{ victoriametrics_cluster_group_name }}"
+        mode: "0640"
+      notify: victoriametrics_cluster restart vmauth
+
+    - name: vmauth.yml - Deploy vmauth systemd unit
+      ansible.builtin.copy:
+        content: "{{ victoriametrics_cluster_vmauth_desired['vmauth.service'] }}"
+        dest: "{{ victoriametrics_cluster_systemd_dir }}/vmauth.service"
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - victoriametrics_cluster daemon reload
+        - victoriametrics_cluster restart vmauth
+
+    - name: vmauth.yml - Enable and start vmauth
+      ansible.builtin.systemd:
+        name: vmauth
+        daemon_reload: true
+        enabled: true
+        state: started

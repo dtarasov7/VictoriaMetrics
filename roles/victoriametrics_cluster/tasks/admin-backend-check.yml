@@ -1,0 +1,50 @@
+---
+- name: admin-backend-check.yml - Initialize backend protection checks
+  ansible.builtin.set_fact:
+    victoriametrics_cluster_admin_keys_match: true
+    victoriametrics_cluster_admin_flags_match: true
+
+- name: admin-backend-check.yml - Inspect operation key checksums on the backend node
+  ansible.builtin.stat:
+    path: "{{ hostvars[victoriametrics_cluster_admin_check_node].victoriametrics_cluster_config_dir | default(victoriametrics_cluster_config_dir) }}/admin-{{ item.key }}-authkey"
+    checksum_algorithm: sha256
+  loop: "{{ victoriametrics_cluster_admin_keys | dict2items }}"
+  delegate_to: "{{ victoriametrics_cluster_admin_check_node }}"
+  register: victoriametrics_cluster_admin_key_check
+  no_log: true
+
+- name: admin-backend-check.yml - Compare backend keys without exposing values
+  ansible.builtin.set_fact:
+    victoriametrics_cluster_admin_keys_match: >-
+      {{ (victoriametrics_cluster_admin_keys_match | default(true)) and
+         (item.stat.checksum | default('missing') == (item.item.value | victoriametrics_certificate_checksum)) }}
+  loop: "{{ victoriametrics_cluster_admin_key_check.results }}"
+  no_log: true
+
+- name: admin-backend-check.yml - Require a full deployment before changing backend keys
+  ansible.builtin.assert:
+    that: victoriametrics_cluster_admin_keys_match
+    fail_msg: "Backend administrative keys are missing or differ. Run the full role to install or rotate keys before using --tags vmauth."
+    quiet: true
+
+- name: admin-backend-check.yml - Read backend environment files
+  ansible.builtin.slurp:
+    src: "{{ hostvars[victoriametrics_cluster_admin_check_node].victoriametrics_cluster_config_dir | default(victoriametrics_cluster_config_dir) }}/{{ item }}.env"
+  loop: [vmstorage, vminsert, vmselect, vmagent, vmalert]
+  delegate_to: "{{ victoriametrics_cluster_admin_check_node }}"
+  register: victoriametrics_cluster_admin_env_check
+  no_log: true
+
+- name: admin-backend-check.yml - Compare managed backend flags
+  ansible.builtin.set_fact:
+    victoriametrics_cluster_admin_flags_match: >-
+      {{ victoriametrics_cluster_admin_flags_match and
+         ((item.item | victoriametrics_admin_auth_flags(hostvars[victoriametrics_cluster_admin_check_node].victoriametrics_cluster_config_dir | default(victoriametrics_cluster_config_dir))) in (item.content | b64decode)) }}
+  loop: "{{ victoriametrics_cluster_admin_env_check.results }}"
+  no_log: true
+
+- name: admin-backend-check.yml - Require backend protection before publishing admin routes
+  ansible.builtin.assert:
+    that: victoriametrics_cluster_admin_flags_match
+    fail_msg: "Backend administrative protection is not configured. Run the full role before using --tags vmauth."
+    quiet: true

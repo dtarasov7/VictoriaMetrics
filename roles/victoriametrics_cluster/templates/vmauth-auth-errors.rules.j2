@@ -1,0 +1,13 @@
+# {{ ansible_managed }}
+groups:
+  - name: vmauth authentication
+    rules:
+      - alert: VmauthAuthenticationErrors
+        expr: >-
+          sum by (cluster) (increase(vmauth_http_request_errors_total{cluster={{ victoriametrics_cluster_name | to_json }},reason="invalid_auth_token"}[{{ victoriametrics_cluster_vmauth_auth_errors_alert_window }}])) > {{ victoriametrics_cluster_vmauth_auth_errors_alert_threshold }}
+        for: {{ victoriametrics_cluster_vmauth_auth_errors_alert_for | to_json }}
+        labels:
+          severity: warning
+        annotations:
+          summary: "vmauth rejected requests with invalid credentials"
+          description: "Check client credentials and unexpected access attempts."

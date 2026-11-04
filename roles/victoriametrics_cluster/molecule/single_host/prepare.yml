@@ -3,44 +3,56 @@
   hosts: all
   gather_facts: false
   vars:
-    victoriametrics_test_version: "1.148.0"
+    victoriametrics_test_binary_dir: "{{ lookup('env', 'VM_TEST_BIN_DIR') }}"
     victoriametrics_test_release_url: >-
-      https://github.com/VictoriaMetrics/VictoriaMetrics/releases/download/v{{ victoriametrics_test_version }}
+      https://github.com/VictoriaMetrics/VictoriaMetrics/releases/download/v{{ victoriametrics_cluster_version }}
   tasks:
     - name: prepare.yml - Download the cluster archive
       ansible.builtin.get_url:
         url: >-
-          {{ victoriametrics_test_release_url }}/victoria-metrics-linux-amd64-v{{ victoriametrics_test_version }}-cluster.tar.gz
+          {{ victoriametrics_test_release_url }}/victoria-metrics-linux-amd64-v{{ victoriametrics_cluster_version }}-cluster.tar.gz
         dest: /tmp/victoriametrics-cluster.tar.gz
         mode: "0644"
+      when: victoriametrics_test_binary_dir | length == 0
+      register: victoriametrics_test_cluster_download
+      until: victoriametrics_test_cluster_download is succeeded
+      retries: 3
+      delay: 2
 
     - name: prepare.yml - Download the utilities archive
       ansible.builtin.get_url:
         url: >-
-          {{ victoriametrics_test_release_url }}/vmutils-linux-amd64-v{{ victoriametrics_test_version }}.tar.gz
+          {{ victoriametrics_test_release_url }}/vmutils-linux-amd64-v{{ victoriametrics_cluster_version }}.tar.gz
         dest: /tmp/victoriametrics-vmutils.tar.gz
         mode: "0644"
+      when: victoriametrics_test_binary_dir | length == 0
+      register: victoriametrics_test_utils_download
+      until: victoriametrics_test_utils_download is succeeded
+      retries: 3
+      delay: 2
 
     - name: prepare.yml - Extract the cluster archive
       ansible.builtin.unarchive:
         src: /tmp/victoriametrics-cluster.tar.gz
         dest: /tmp
         remote_src: true
+      when: victoriametrics_test_binary_dir | length == 0
 
     - name: prepare.yml - Extract the utilities archive
       ansible.builtin.unarchive:
         src: /tmp/victoriametrics-vmutils.tar.gz
         dest: /tmp
         remote_src: true
+      when: victoriametrics_test_binary_dir | length == 0
 
     - name: prepare.yml - Install test component binaries
       ansible.builtin.copy:
-        src: "/tmp/{{ item.source }}"
+        src: "{{ victoriametrics_test_binary_dir if victoriametrics_test_binary_dir | length > 0 else '/tmp' }}/{{ item.source }}"
         dest: "/usr/bin/{{ item.destination }}"
         owner: root
         group: root
         mode: "0755"
-        remote_src: true
+        remote_src: "{{ victoriametrics_test_binary_dir | length == 0 }}"
       loop:
         - {source: "vmstorage-prod", destination: "vmstorage"}
         - {source: "vminsert-prod", destination: "vminsert"}

@@ -136,3 +136,35 @@
       loop: "{{ victoriametrics_single_host_diagnostic_routes.results }}"
       loop_control:
         label: "{{ item.item }}"
+
+    - name: verify.yml - Reject GUI and administrative routes for read accounts
+      ansible.builtin.uri:
+        url: "https://127.0.0.1:8427{{ item.path }}"
+        user: "{{ item.user }}"
+        password: "{{ item.password }}"
+        force_basic_auth: true
+        validate_certs: false
+        return_content: true
+        status_code: 400
+      loop:
+        - {user: grafana, password: "{{ victoriametrics_cluster_password_grafana }}", path: /vmagent/}
+        - {user: grafana, password: "{{ victoriametrics_cluster_password_grafana }}", path: /vmui/}
+        - {user: gui, password: molecule-gui-browser, path: /vmagent/-/reload}
+        - {user: gui, password: molecule-gui-browser, path: /vmalert/config}
+        - {user: diagnostics, password: "{{ victoriametrics_cluster_password_diagnostics }}", path: /diag/vmstorage/vm-cluster-single/snapshot/create}
+        - {user: diagnostics, password: "{{ victoriametrics_cluster_password_diagnostics }}", path: /diag/vmagent/vm-cluster-single/-/reload}
+      no_log: true
+
+    - name: verify.yml - Read the managed authentication errors rule
+      ansible.builtin.slurp:
+        src: /etc/victoriametrics/vmalert/rules/alerts/vmauth-auth-errors.rules
+      register: victoriametrics_cluster_verify_auth_rule
+
+    - name: verify.yml - Verify the cluster scoped authentication errors rule
+      ansible.builtin.assert:
+        that:
+          - "'VmauthAuthenticationErrors' in (victoriametrics_cluster_verify_auth_rule.content | b64decode)"
+          - "'sum by (cluster)' in (victoriametrics_cluster_verify_auth_rule.content | b64decode)"
+
+    - name: verify.yml - Verify personal administrative access and backend key protection
+      ansible.builtin.include_tasks: ../admin-verify.yml

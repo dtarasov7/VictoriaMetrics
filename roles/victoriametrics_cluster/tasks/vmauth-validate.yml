@@ -1,0 +1,135 @@
+---
+- name: vmauth-validate.yml - Validate required certificate contents
+  ansible.builtin.assert:
+    that:
+      - item.content | trim | length > 0
+    fail_msg: "A TLS certificate or key is empty or unavailable."
+    quiet: true
+  loop: "{{ victoriametrics_cluster_certificates }}"
+  no_log: true
+
+- name: vmauth-validate.yml - Refuse placeholder vmauth passwords
+  ansible.builtin.assert:
+    that:
+      - victoriametrics_cluster_password_grafana | length >= 12
+      - victoriametrics_cluster_password_prometheus | length >= 12
+      - victoriametrics_cluster_password_vmalert | length >= 12
+      - victoriametrics_cluster_password_backend | length >= 12
+      - victoriametrics_cluster_password_grafana != 'CHANGE_ME'
+      - victoriametrics_cluster_password_prometheus != 'CHANGE_ME'
+      - victoriametrics_cluster_password_vmalert != 'CHANGE_ME'
+      - victoriametrics_cluster_password_backend != 'CHANGE_ME'
+      - >-
+        [victoriametrics_cluster_password_grafana,
+         victoriametrics_cluster_password_prometheus,
+         victoriametrics_cluster_password_vmalert,
+         victoriametrics_cluster_password_backend] | unique | length == 4
+    fail_msg: >-
+      Set four distinct passwords of at least 12 characters for Grafana,
+      Prometheus, vmalert, and backend HTTP authentication.
+  no_log: "{{ victoriametrics_cluster_no_log }}"
+
+- name: vmauth-validate.yml - Validate diagnostic routing settings
+  ansible.builtin.assert:
+    that:
+      - victoriametrics_cluster_diagnostics_path_prefix is match('^/[A-Za-z0-9._/-]+$')
+      - not victoriametrics_cluster_diagnostics_path_prefix.endswith('/')
+      - "'/../' not in (victoriametrics_cluster_diagnostics_path_prefix + '/')"
+      - >-
+        groups[victoriametrics_cluster_group]
+        | select('match', '^[A-Za-z0-9._-]+$')
+        | list
+        | length == groups[victoriametrics_cluster_group] | length
+      - victoriametrics_cluster_vmauth_diagnostics_username | length > 0
+      - victoriametrics_cluster_vmauth_diagnostics_username not in
+        [victoriametrics_cluster_vmauth_grafana_username,
+         victoriametrics_cluster_vmauth_prometheus_username,
+         victoriametrics_cluster_vmauth_vmalert_username,
+         victoriametrics_cluster_backend_username]
+      - victoriametrics_cluster_password_diagnostics | length >= 12
+      - victoriametrics_cluster_password_diagnostics != 'CHANGE_ME'
+      - victoriametrics_cluster_password_diagnostics not in
+        [victoriametrics_cluster_password_grafana,
+         victoriametrics_cluster_password_prometheus,
+         victoriametrics_cluster_password_vmalert,
+         victoriametrics_cluster_password_backend]
+    fail_msg: >-
+      Diagnostic routing requires a safe path prefix, URL-safe inventory hostnames,
+      and a distinct diagnostics username and password of at least 12 characters.
+  no_log: "{{ victoriametrics_cluster_no_log }}"
+  when: victoriametrics_cluster_diagnostics_enabled | bool
+
+
+- name: vmauth-validate.yml - Validate the optional GUI account
+  ansible.builtin.assert:
+    that:
+      - victoriametrics_cluster_password_gui is string
+      - victoriametrics_cluster_password_gui | length >= 12
+      - victoriametrics_cluster_password_gui != 'CHANGE_ME'
+      - victoriametrics_cluster_password_gui not in [victoriametrics_cluster_password_grafana, victoriametrics_cluster_password_prometheus, victoriametrics_cluster_password_vmalert, victoriametrics_cluster_password_diagnostics, victoriametrics_cluster_password_backend]
+    fail_msg: "Enable GUI with a separate password of at least 12 characters."
+  when: victoriametrics_cluster_vmauth_gui_enabled | bool
+  no_log: "{{ victoriametrics_cluster_no_log }}"
+
+- name: vmauth-validate.yml - Validate access log settings and version support
+  ansible.builtin.assert:
+    that:
+      - victoriametrics_cluster_vmauth_access_log_users is sequence
+      - victoriametrics_cluster_vmauth_access_log_users is not string
+      - victoriametrics_cluster_vmauth_access_log_users is not mapping
+      - victoriametrics_cluster_vmauth_access_log_skip_status_codes is sequence
+      - victoriametrics_cluster_vmauth_access_log_skip_status_codes is not string
+      - victoriametrics_cluster_vmauth_access_log_skip_status_codes is not mapping
+      - victoriametrics_cluster_version == '1.146.0' or victoriametrics_cluster_vmauth_access_log_users | length == 0
+      - victoriametrics_cluster_vmauth_access_log_users | unique | length == victoriametrics_cluster_vmauth_access_log_users | length
+    fail_msg: >-
+      Access log users and skipped status codes must be lists.
+      Access logging requires victoriametrics_cluster_version=1.146.0 and unique active usernames.
+
+- name: vmauth-validate.yml - Validate skipped access log status codes
+  ansible.builtin.assert:
+    that:
+      - item is number
+      - item is not boolean
+      - item | int == item
+      - item >= 100 and item <= 599
+    fail_msg: "Access log status codes must be integers from 100 through 599."
+  loop: "{{ victoriametrics_cluster_vmauth_access_log_skip_status_codes }}"
+
+- name: vmauth-validate.yml - Validate authentication alert settings
+  ansible.builtin.import_tasks: vmauth-alert-validate.yml
+
+- name: vmauth-validate.yml - Validate personal administrators and backend operation keys
+  ansible.builtin.set_fact:
+    victoriametrics_cluster_vmauth_admin_validation: >-
+      {{ victoriametrics_cluster_vmauth_admin_users | victoriametrics_validate_admin(
+         groups[victoriametrics_cluster_group],
+         [victoriametrics_cluster_vmauth_grafana_username,
+          victoriametrics_cluster_vmauth_prometheus_username,
+          victoriametrics_cluster_vmauth_vmalert_username,
+          victoriametrics_cluster_vmauth_diagnostics_username,
+          victoriametrics_cluster_vmauth_gui_username,
+          victoriametrics_cluster_backend_username] + (victoriametrics_cluster_vmauth_read_users | map(attribute='username') | list),
+         [victoriametrics_cluster_password_grafana, victoriametrics_cluster_password_prometheus,
+          victoriametrics_cluster_password_vmalert, victoriametrics_cluster_password_diagnostics,
+          victoriametrics_cluster_password_gui, victoriametrics_cluster_password_backend] + (victoriametrics_cluster_vmauth_read_users | map(attribute='password') | list),
+         victoriametrics_cluster_password_admin_api, victoriametrics_cluster_admin_keys,
+         {'vmauth': victoriametrics_cluster_vmauth_extra_args,
+          'vmstorage': victoriametrics_cluster_vmstorage_extra_args,
+          'vminsert': victoriametrics_cluster_vminsert_extra_args,
+          'vmselect': victoriametrics_cluster_vmselect_extra_args,
+          'vmagent': victoriametrics_cluster_vmagent_extra_args,
+          'vmalert': victoriametrics_cluster_vmalert_extra_args},
+         victoriametrics_cluster_account_id) }}
+  no_log: true
+
+- name: vmauth-validate.yml - Report administrative configuration errors
+  ansible.builtin.assert:
+    that: victoriametrics_cluster_vmauth_admin_validation.valid
+    fail_msg: "{{ victoriametrics_cluster_vmauth_admin_validation.error }}"
+    quiet: true
+
+- name: vmauth-validate.yml - Set compiled administrative accounts
+  ansible.builtin.set_fact:
+    victoriametrics_cluster_vmauth_compiled_admin_users: "{{ victoriametrics_cluster_vmauth_admin_validation.users }}"
+  no_log: true

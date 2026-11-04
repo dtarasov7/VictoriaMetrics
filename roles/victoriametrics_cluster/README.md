@@ -10,7 +10,7 @@
 
 У всех backend-компонентов включена отдельная внутренняя Basic Auth, поэтому прямое подключение к их GUI/API не обходит `vmauth`. GUI `vmagent` и `vmalert` доступны через `vmauth` по `/vmagent/` и `/vmalert/`. Внутренние endpoints самого `vmauth` слушают только `127.0.0.1:8426`.
 
-Опциональный диагностический контур позволяет через любой экземпляр `vmauth` обратиться к строго заданному backend-процессу. Выбор выполняется по пути `/diag/<компонент>/<inventory_hostname>/`, а не экземпляром keepalived/IPVS, поэтому все `vmauth` используют одинаковую таблицу маршрутов из inventory. Диагностический запрос не балансируется и не переключается на другой backend.
+Включённый по умолчанию диагностический контур позволяет через любой экземпляр `vmauth` обратиться к строго заданному backend-процессу. Выбор выполняется по пути `/diag/<компонент>/<inventory_hostname>/`, а не экземпляром keepalived/IPVS, поэтому все `vmauth` используют одинаковую таблицу маршрутов из inventory. Диагностический запрос не балансируется и не переключается на другой backend.
 
 Служебный `/health` у компонентов остаётся без авторизации согласно поведению VictoriaMetrics; он возвращает только состояние готовности и не предоставляет GUI, метрики или конфигурацию.
 
@@ -53,7 +53,7 @@
 | `victoriametrics_cluster_account_id` | `0` | Tenant/account ID в URL VictoriaMetrics |
 | `victoriametrics_cluster_bind_address` | `0.0.0.0` | Адрес прослушивания компонентов |
 | `victoriametrics_cluster_packages` | `[victoria-metrics-cluster]` | Пакеты из репозитория RedOS 7 |
-| `victoriametrics_cluster_package_version` | пусто | Точная версия пакетов; пусто — версия репозитория |
+| `victoriametrics_cluster_version` | `1.130.0` | Версия VictoriaMetrics OSS: `1.130.0` или `1.146.0`; выбирается в inventory |
 | `victoriametrics_cluster_manage_package` | `true` | Устанавливать и удалять пакеты |
 | `victoriametrics_cluster_versionlock_enabled` | `true` | Фиксировать установленную версию через yum versionlock |
 | `victoriametrics_cluster_versionlock_package` | `yum-plugin-versionlock` | Плагин, устанавливаемый отдельной задачей при управлении пакетами независимо от `versionlock_enabled` |
@@ -62,11 +62,11 @@
 | `victoriametrics_cluster_data_dir` | `/srv/victoriametrics` | Данные, кеш и очередь vmagent |
 | `victoriametrics_cluster_log_dir` | `/var/log/victoriametrics` | Каталог логов и logrotate |
 | `victoriametrics_cluster_retention_period` | `12` | Retention для vmstorage |
-| `victoriametrics_cluster_dedup_min_scrape_interval` | `1ms` | Дедупликация при RF > 1 |
-| `victoriametrics_cluster_vmagent_scrape_interval` | `15s` | Интервал сбора метрик локальных компонентов |
+| `victoriametrics_cluster_dedup_min_scrape_interval` | `15s` | Общее окно дедупликации HA scrape, rules и RF-копий |
+| `victoriametrics_cluster_vmagent_scrape_interval` | `15s` | Интервал общего сбора метрик компонентов |
 | `victoriametrics_cluster_vmalert_http_port` | `8880` | HTTP-порт vmalert |
 | `victoriametrics_cluster_vmalert_notifier_urls` | `[]` | URL Alertmanager |
-| `victoriametrics_cluster_diagnostics_enabled` | `false` | Включить адресные диагностические маршруты через `vmauth` |
+| `victoriametrics_cluster_diagnostics_enabled` | `true` | Включить адресные диагностические маршруты через `vmauth` |
 | `victoriametrics_cluster_diagnostics_path_prefix` | `/diag` | Общий URL-префикс диагностических маршрутов |
 | `victoriametrics_cluster_vmauth_grafana_username` | `grafana` | Read-only пользователь Grafana |
 | `victoriametrics_cluster_vmauth_prometheus_username` | `prometheus` | Write-only пользователь Prometheus/vmagent |
@@ -83,7 +83,7 @@
 | `victoriametrics_cluster_hashi_vault_path` | пусто | HashiCorp Vault path; пусто выбирает локальные файлы |
 | `victoriametrics_cluster_no_log` | `true` | Скрывать задачи с секретами |
 
-Пути бинарников задаются переменными `victoriametrics_cluster_<component>_binary`. Дополнительные флаги задаются списками `victoriametrics_cluster_<component>_extra_args` для каждого из шести компонентов. Для межузловых соединений роль использует `ansible_host`, а если он не задан — имя хоста из inventory. Необязательная host variable `victoriametrics_cluster_node_address` нужна только для отдельного адреса межузлового трафика, когда он отличается от management-адреса `ansible_host`, например на узле с несколькими сетевыми интерфейсами.
+Пути бинарников задаются переменными `victoriametrics_cluster_<component>_binary`. Дополнительные флаги задаются списками `victoriametrics_cluster_<component>_extra_args` для каждого из шести компонентов. Для нативных соединений и HTTP без TLS роль использует `ansible_host`, а если он не задан — имя хоста из inventory. Для внутреннего HTTPS по умолчанию используется inventory hostname, соответствующий SAN сертификата. Необязательная host variable `victoriametrics_cluster_node_address` нужна только для отдельного адреса межузлового трафика, когда он отличается от management-адреса `ansible_host`, например на узле с несколькими сетевыми интерфейсами.
 
 Остальные переменные:
 
@@ -151,7 +151,11 @@ victoriametrics_auto_remove_config=true
 victoriametrics_cluster_https=true
 victoriametrics_cluster_diagnostics_enabled=true
 victoriametrics_cluster_packages=["victoria-metrics-cluster-redos7"]
-victoriametrics_cluster_package_version=1.148.0-1
+victoriametrics_cluster_version=1.130.0
+victoriametrics_cluster_vmauth_gui_enabled=true
+victoriametrics_cluster_password_gui={{ vault_vm_gui_password }}
+victoriametrics_cluster_password_admin_vim={{ vault_vm_admin_vim_password }}
+victoriametrics_cluster_password_admin_api={{ vault_vm_admin_api_seed }}
 victoriametrics_cluster_password_grafana={{ vault_vm_grafana_password }}
 victoriametrics_cluster_password_prometheus={{ vault_vm_prometheus_password }}
 victoriametrics_cluster_password_vmalert={{ vault_vm_vmalert_password }}
@@ -172,7 +176,11 @@ victoriametrics_cluster_mode=single_host
 victoriametrics_cluster_name=development
 victoriametrics_auto_remove_config=true
 victoriametrics_cluster_packages=["victoria-metrics-cluster-redos7"]
-victoriametrics_cluster_package_version=1.148.0-1
+victoriametrics_cluster_version=1.130.0
+victoriametrics_cluster_vmauth_gui_enabled=true
+victoriametrics_cluster_password_gui={{ vault_vm_gui_password }}
+victoriametrics_cluster_password_admin_vim={{ vault_vm_admin_vim_password }}
+victoriametrics_cluster_password_admin_api={{ vault_vm_admin_api_seed }}
 victoriametrics_cluster_password_grafana={{ vault_vm_grafana_password }}
 victoriametrics_cluster_password_prometheus={{ vault_vm_prometheus_password }}
 victoriametrics_cluster_password_vmalert={{ vault_vm_vmalert_password }}
@@ -207,11 +215,11 @@ remote_write:
       password_file: /etc/prometheus/secrets/victoriametrics-password
 ```
 
-Для Grafana создайте datasource типа Prometheus с URL `https://victoriametrics.example.net`, Basic Auth username `grafana` и соответствующим паролем. Дописывать `/select/0/prometheus` не нужно: это делает `vmauth`. С той же учётной записью GUI доступны по `/vmagent/` и `/vmalert/`.
+Для Grafana создайте datasource типа Prometheus с URL `https://victoriametrics.example.net`, Basic Auth username `grafana` и соответствующим паролем. Дописывать `/select/0/prometheus` не нужно: это делает `vmauth`. Для браузерного GUI задайте отдельный пароль аккаунта `gui`, описанного ниже.
 
 ## Адресная диагностика компонентов
 
-Для маршрутизации через HTTPS VIP к конкретному экземпляру задайте отдельный секрет и включите диагностический контур:
+Диагностический контур включён по умолчанию. Для маршрутизации через HTTPS VIP задайте отдельный секрет и включите HTTPS:
 
 ```yaml
 victoriametrics_cluster_https: true
@@ -223,38 +231,125 @@ victoriametrics_cluster_password_diagnostics: "{{ vault_vm_diagnostics_password 
 Роль создаёт маршруты для `vmagent`, `vmalert`, `vmstorage`, `vminsert` и `vmselect` на каждом узле. Идентификатор узла в URL совпадает с `inventory_hostname`:
 
 ```text
-https://vmauth-vip.local/diag/vmagent/vm01/
-https://vmauth-vip.local/diag/vmalert/vm02/
-https://vmauth-vip.local/diag/vmstorage/vm03/
-https://vmauth-vip.local/diag/vminsert/vm01/
-https://vmauth-vip.local/diag/vmselect/vm02/
+https://vmauth-vip.local/diag/vmagent/vm01/metrics
+https://vmauth-vip.local/diag/vmalert/vm02/flags
+https://vmauth-vip.local/diag/vmstorage/vm03/metrics
+https://vmauth-vip.local/diag/vminsert/vm01/flags
+https://vmauth-vip.local/diag/vmselect/vm02/metrics
 ```
 
 Keepalived/IPVS может передать HTTPS-запрос любому работоспособному `vmauth`: каждый из них получает полную таблицу адресных маршрутов и направляет запрос на `victoriametrics_cluster_node_address`, `ansible_host` или inventory hostname выбранного узла. Для маршрута задан ровно один backend, поэтому недоступность выбранного экземпляра возвращает ошибку и не приводит к переключению на соседний узел.
 
-При включении функции роль задаёт backend-компонентам соответствующие `-http.pathPrefix=/diag/<компонент>/<inventory_hostname>`, обновляет встроенные scrape jobs и штатные балансируемые маршруты. Соединение `браузер → vmauth` защищается существующим TLS, а `vmauth → backend` остаётся HTTP. Диагностическая учётная запись получает доступ ко всему HTTP-интерфейсу перечисленных компонентов, поэтому её пароль должен храниться в Ansible Vault/HashiCorp Vault и использоваться только через HTTPS. Inventory hostnames для этой функции ограничены символами `A-Z`, `a-z`, `0-9`, `.`, `_` и `-`.
+При включении функции роль задаёт backend-компонентам соответствующие `-http.pathPrefix=/diag/<компонент>/<inventory_hostname>`, обновляет встроенные scrape jobs и штатные балансируемые маршруты. Соединение `браузер → vmauth` защищается существующим TLS, а протокол `vmauth → backend` задаёт `victoriametrics_cluster_internal_http_tls_enabled`. Диагностическая учётная запись получает только явно разрешённые операции чтения. Храните её пароль в Ansible Vault/HashiCorp Vault и используйте HTTPS. Inventory hostnames для этой функции ограничены символами `A-Z`, `a-z`, `0-9`, `.`, `_` и `-`.
+
+## Пользователи vmauth с ограничением чтения
+
+`victoriametrics_cluster_vmauth_read_users` — полный управляемый список дополнительных пользователей. Удаление пользователя из списка удаляет его из vmauth. Штатные учётные записи сохраняются; их имена и имя backend-пользователя зарезервированы. Для каждого нового пользователя обязательны уникальный `username`, пароль длиной от 12 символов и `access`.
+
+```yaml
+victoriametrics_cluster_vmauth_read_users:
+  - username: grafana-team
+    password: "{{ vault_vm_grafana_team_password }}"
+    # Вариант HashiCorp Vault:
+    # password: "{{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_password + ':grafana-team') }}"
+    access:
+      mode: include
+      include:
+        match: any
+        rules:
+          - match: all
+            jobs: [node-exporter]
+            metric_prefixes: [node_cpu_, node_memory_]
+          - match: all
+            jobs: [payments-api]
+            metrics: [http_requests_total]
+      exclude:
+        match: any
+        rules:
+          - match: all
+            metrics: [node_cpu_guest_seconds_total]
+```
+
+Разрешены `(node-exporter AND (node_cpu_* OR node_memory_*)) OR (payments-api AND http_requests_total)`. Затем из всего результата исключается `node_cpu_guest_seconds_total`. В `rules` оператор `match` связывает jobs и группу имён; в include/exclude он связывает правила. `all` означает AND, `any` — OR. Элементы jobs, metrics и metric_prefixes внутри своей группы объединяются OR; metrics и metric_prefixes образуют общую группу имён. Префиксы буквальные, без `*` и regex.
+
+Режимы: `all` — полное чтение без include/exclude; `include` — непустой include и необязательный exclude; `exclude` — всё, кроме непустого exclude, без include. Исключения имеют приоритет над всеми разрешениями. Неизвестные поля, пустые условия и неверные типы приводят к ошибке до замены конфига. `victoriametrics_cluster_vmauth_max_policy_branches: 64` ограничивает развёртку AND/OR; противоречие сохраняет пустой результат и не превращается в полный доступ.
+
+Дополнительные пользователи получают только `/api/v1/query`, `/api/v1/query_range`, `/api/v1/series`, `/api/v1/labels`, `/api/v1/label/<label>/values` в настроенном tenant. GUI, диагностика, запись, export и произвольные пути не разрешены. В Grafana укажите **HTTP method: GET**. Для этих аккаунтов роль закрепляет `Content-Type: application/octet-stream`: vmselect игнорирует параметры тела, чтобы фильтры из form POST не могли через OR расширить серверное ограничение. POST поддерживается только с параметрами в URL. Штатные аккаунты сохраняют свою обработку POST.
+
+Оба URL-параметра `extra_filters` и `extra_filters[]` закреплены за серверными фильтрами, `merge_query_args: []` запрещает их слияние с клиентскими значениями. `extra_label` не добавляется: в 1.130.0 он пересекается с фильтрами через AND и может только сузить доступ; пустое значение приводит к ошибке API. Нельзя включать `search.ignoreExtraFiltersAtLabelsAPI`. Backend Basic Auth и сетевое ограничение прямого доступа нужны для защиты от обхода vmauth. Ограничения относятся к labels сохранённых рядов; происхождение результатов recording rules не отслеживается.
+
+[Подробные правила и 14 примеров с генерируемыми выражениями](../../vmauth-access-policy-proposal.md).
+
+## Настройка только vmauth и dry-отчёт
+
+На уже установленном кластере:
+
+```bash
+ansible-playbook -i inventory.yml cluster.yml --tags vmauth
+ansible-playbook -i inventory.yml cluster.yml --tags vmauth -e victoriametrics_cluster_vmauth_dry=true
+```
+
+Тег `vmauth` проверяет права и секреты, управляет `vmauth.yml`, `vmauth.env`, unit-файлом и необходимыми TLS-файлами; перезапускает только vmauth при изменении. Пакеты, backend, vmagent, vmalert, scrape-файлы и правила этим тегом не настраиваются. Запуск предполагает существующие пользователя, каталоги, бинарник и backend-аутентификацию. Кандидат авторизации проверяется `vmauth -dryRun` до атомарной замены рабочего файла.
+
+`victoriametrics_cluster_vmauth_dry: true` — отдельный режим роли, доступный также без тега и совместно с `--check`. Он пропускает установку, изменение файлов узлов, запуск и перезапуск служб. Читает текущие файлы, проверяет inventory, рендерит желаемый результат и создаёт на **Ansible-контроллере** JSON с операциями `add`, `remove`, `change`, путём поля и значениями до/после. Пароли, токены, заголовки авторизации и содержимое сертификатов скрываются; смена секрета остаётся видна как изменение. `--check` сам по себе не включает этот режим и не создаёт отчёт.
+
+| Переменная | Значение по умолчанию | Назначение |
+| --- | --- | --- |
+| `victoriametrics_cluster_vmauth_dry` | `false` | Только формирование отчёта |
+| `victoriametrics_cluster_vmauth_dry_report` | `{{ playbook_dir }}/vmauth-dry/{{ inventory_hostname }}.json` | Абсолютный путь отдельного отчёта для каждого узла |
+| `victoriametrics_cluster_vmauth_read_users` | `[]` | Управляемые дополнительные аккаунты чтения |
+| `victoriametrics_cluster_vmauth_max_policy_branches` | `64` | Максимальное число развёрнутых ветвей |
+
+Пример фрагмента отчёта:
+
+```json
+{
+  "host": "vm01",
+  "applied": false,
+  "changed": true,
+  "changes": [
+    {"operation": "add", "path": ["vmauth.yml", "users", "new-team"], "after": {"username": "new-team", "password": "<redacted>"}},
+    {"operation": "remove", "path": ["vmauth.yml", "users", "old-team"], "before": {"username": "old-team", "password": "<redacted>"}},
+    {"operation": "change", "path": ["vmauth.yml", "users", "grafana", "password"], "before": "<redacted>", "after": "<redacted>"}
+  ]
+}
+```
+
+Новый каталог отчётов создаётся с `0700`, файлы — `0600`; права уже существующего каталога не меняются. При параллельном запуске путь должен оставаться уникальным для узла. Сравниваются авторизация, env, unit и устанавливаемые TLS-файлы. Отключение TLS не удаляет оставшиеся сертификаты. Изменения backend-файлов и чужих ролей в отчёт не входят. Режим проверяет структуру и рендеринг; запуск кандидата через установленный бинарник и работоспособность TLS выполняются при применении, поэтому отчёт не является подтверждением совместимости с произвольной версией бинарника.
 
 ## TLS
 
-При `victoriametrics_cluster_https: true` роль устанавливает CA, сертификат и ключ в `/etc/victoriametrics/ssl` и включает TLS на `vmauth`. Источник выбирается только переменными:
+Вход vmauth и HTTP-соединения к backend настраиваются независимо:
 
-- пустой `victoriametrics_cluster_hashi_vault_path` — файлы читаются с Ansible controller из `victoriametrics_cluster_local_certs_path`;
-- непустой path — содержимое читается lookup-плагином `hashi_vault`.
+| Переменная | По умолчанию | Что включает |
+| --- | --- | --- |
+| `victoriametrics_cluster_vmauth_tls_enabled` | `{{ victoriametrics_cluster_https }}` | HTTPS на входе vmauth :8427 и его внутреннем listener :8426; TLS-клиенты vmagent/vmalert и локальный scrape vmauth |
+| `victoriametrics_cluster_internal_http_tls_enabled` | `false` | HTTPS на HTTP-портах vmstorage/vminsert/vmselect/vmagent/vmalert, проверку CA в vmauth и встроенных scrape jobs |
+| `victoriametrics_cluster_https` | `false` | Совместимое значение по умолчанию для vmauth_tls_enabled |
+| `victoriametrics_cluster_internal_http_scheme` | вычисляется | http/https для backend URL и проверки здоровья |
+| `victoriametrics_cluster_tls_required` | вычисляется | Требуются сертификаты, если включён любой из двух видов TLS |
 
-Имена файлов задаются `victoriametrics_cluster_cacertfile`, `victoriametrics_cluster_certfile` и `victoriametrics_cluster_cerkeyfile`. Встроенный scrape job `vmauth` автоматически переключается на HTTPS, использует установленный CA и проверяет имя из `victoriametrics_cluster_vmauth_scrape_tls_server_name`.
+```yaml
+# HTTPS на входе и внутри:
+victoriametrics_cluster_vmauth_tls_enabled: true
+victoriametrics_cluster_internal_http_tls_enabled: true
+```
 
-Сертификат каждого узла должен содержать его inventory hostname в SAN; при необходимости имена проверки для локального `vmagent` задаются `victoriametrics_cluster_vmagent_remote_write_tls_server_name` и `victoriametrics_cluster_vmauth_scrape_tls_server_name`.
+Все четыре сочетания поддерживаются. Переключатель входа vmauth относится и к подключениям vmagent/vmalert к тому же :8427. Нативные TCP-соединения vminsert/vmselect ↔ vmstorage на **8400/8401 остаются без TLS**; internal_http_tls_enabled их не изменяет. Нативный mTLS требует Enterprise и не настраивается ролью.
 
-`victoriametrics_cluster_certificate_items` описывает три подготовленных TLS-файла. `victoriametrics_cluster_certificates` возвращает этот список только при включённом HTTPS, а иначе `[]`, чтобы задачи проверки и установки сертификатов не выполняли lookup и не обрабатывали TLS-файлы. Обычно обе переменные переопределять не требуется.
+При любом включённом TLS роль устанавливает CA, сертификат и ключ в `/etc/victoriametrics/ssl`. Источник выбирается переменными: пустой `victoriametrics_cluster_hashi_vault_path` — файлы Ansible controller из `victoriametrics_cluster_local_certs_path`; непустой — lookup hashi_vault. Имена файлов: cacertfile, certfile, cerkeyfile с префиксом роли. Список `victoriametrics_cluster_certificates` возвращает `[]`, только если оба переключателя выключены; lookup тогда не выполняется. Одни и те же сертификат/ключ узла используются его HTTP-серверами.
 
-`serial: 1` в playbook обязателен для последовательного обновления узлов без одновременного перезапуска всех экземпляров одного компонента.
+Сертификат должен содержать inventory hostname в SAN. При внутреннем HTTPS backend URL и scrape targets по умолчанию используют inventory hostname; он должен разрешаться со всех узлов. Если задан `victoriametrics_cluster_node_address`, используется он, и SAN должен соответствовать этому адресу. Для нативных 8400/8401 выбор адреса остаётся прежним. Проверка сертификатов в реальных клиентах включена; имена проверки локальных клиентов vmauth задаются переменными vmagent_remote_write_tls_server_name, vmalert_tls_server_name и vmauth_scrape_tls_server_name с префиксом роли.
+
+Меняйте TLS-переключатели **полным запуском роли**: тег vmauth не обновляет клиентов и backend-серверы. Переход HTTP↔HTTPS требует согласованного изменения серверов и клиентов; доступность на всём переходе не гарантируется. Обычные обновления выполняйте с `serial: 1`.
 
 ## Теги
 
-- `pre-req` — проверки ОС, размера кластера и секретов;
+- `pre-req` — проверки ОС, размера кластера, секретов и сертификатов;
 - `user` — системные пользователь и группа;
 - `install` — пакеты, versionlock, каталоги и проверка бинарников;
-- `ssl`, `certs` — TLS-файлы `vmauth`;
+- `ssl`, `certs` — TLS-файлы компонентов;
+- `vmauth` — только авторизация, env/unit и TLS-файлы vmauth либо dry-отчёт;
 - `config` — конфигурация, systemd, logrotate и запуск;
 - `clean` — полное удаление роли; запускается только вместе с тегом `never`, например `--tags clean`.
 
@@ -269,3 +364,290 @@ molecule test -s single_host
 ```
 
 Для внутреннего образа RedOS 7: `MOLECULE_IMAGE=registry.example.net/redos7-systemd-ansible:latest molecule test`.
+
+## HA сбора и разрешение данных
+
+Каждый агент опрашивает пять backend-компонентов на всех узлах inventory. Общие jobs называются по компоненту; labels node и instance определяют цель, а не сборщик. Применяются HTTP Basic Auth и диагностические префиксы. Только внутренний listener vmauth на loopback :8426 опрашивается локально: при остановке локального агента его метрики перестают собираться. Роль не открывает этот listener соседям. Внешние цели также необходимо одинаково настроить у всех агентов.
+
+Значения по умолчанию: scrape_interval=15s, `victoriametrics_cluster_vmalert_evaluation_interval: "15s"` (флаг vmalert `-evaluationInterval`), dedup.minScrapeInterval=15s на vmselect/vmstorage. Группы правил и дополнительные scrape jobs должны соответствовать этой политике 15 секунд. Сохраняется одна точка ряда за дискретное 15-секундное окно; более частые входящие потоки теряют исходное разрешение. Перед изменением интервалов нужно согласовать все потоки данных. Пользовательские правила и scrape-файлы автоматически не переписываются. Диагностика требует отдельного пароля, если явно не отключена через `victoriametrics_cluster_diagnostics_enabled: false`. HTTPS остаётся отдельной настройкой; для административного доступа через недоверенную сеть его необходимо включить.
+
+## Проверки пользователей и dry-режима
+
+```bash
+# Из корня проекта:
+python3 -m unittest discover -s roles/victoriametrics_cluster/tests -v
+python3 roles/victoriametrics_cluster/tests/integration_vmauth_dry.py
+VM_TEST_VERSION=1.130.0 VM_TEST_BIN_DIR=/path/to/1.130/binaries python3 roles/victoriametrics_cluster/tests/integration_vmauth.py
+python3 roles/victoriametrics_cluster/tests/integration_vmauth_tag.py
+```
+
+Для теста тегированного применения нужен доступ к Docker, systemd-образ из `MOLECULE_IMAGE` и тестовый vmauth в `.checks/vm-1.130/bin/vmauth-prod`. Он проверяет `--tags vmauth`, повторное применение без изменений, сохранность файлов и InvocationID остальных пяти служб, а также сохранение рабочего auth-конфига при невалидном кандидате. Остальные пять служб в этом тесте — контрольные процессы; настоящий путь записи/чтения проверяется Molecule.
+
+`integration_vmauth.py` использует бинарники vmstorage-prod, vminsert-prod, vmselect-prod и vmauth-prod, временные локальные порты и каталог данных в `.checks`. Переменные `VM_TEST_EXTERNAL_TLS=true/false` и `VM_TEST_INTERNAL_TLS=true/false` выбирают сочетание TLS. Проверяются все 14 политик, пять API чтения, повторяющиеся фильтры, попытки обхода через тело POST и запрещённые маршруты. При TLS нужен openssl для временного тестового сертификата.
+
+Dry-тест запускает настоящий ansible-playbook с тегом, без тега и вместе с `--check`, проверяет JSON add/remove/change, скрытие секретов и контрольные суммы файлов, включая сертификаты. Примеры политик для truth-table и интеграционных проверок читаются из `vmauth-access-policy-proposal.md` в корне проекта.
+
+
+## Выбор версии VictoriaMetrics
+
+```yaml
+# group_vars/victoriametrics_cluster.yml
+victoriametrics_cluster_version: "1.146.0"  # либо "1.130.0" (по умолчанию)
+```
+
+Версия выбирается в inventory независимо от ОС. Имена пакетов одинаковы;
+роль запрашивает `<имя-пакета>-<версия>`, номер сборки RPM выбирает пакетный менеджер.
+Нужная версия должна присутствовать в настроенных репозиториях. Переменная
+`victoriametrics_cluster_package_version` заменена на `victoriametrics_cluster_version`;
+при наличии старой переменной роль выдаёт ошибку с инструкцией по замене.
+
+После установки проверяются версии всех шести OSS-бинарников. При `--tags vmauth`
+проверяется только vmauth; этот тег не устанавливает и не обновляет пакеты.
+Dry проверяет указанную версию, но не требует установленного бинарника.
+`--check` не заменяет проверку версии после реальной установки.
+При смене версии снимаются устаревшие versionlock только пакетов роли;
+после установки версии фиксируются снова, а службы перезапускаются при изменении пакетов.
+Смена версии на существующем HA-кластере должна выполняться последовательно по узлам
+(например, playbook с `serial: 1` и проверкой здоровья между узлами).
+Автоматическое понижение версии не предусмотрено.
+
+Обе версии используют текущую конфигурацию Basic Auth, фильтры чтения и независимые
+переключатели TLS. Access log для 1.146.0 включается явно для выбранных аккаунтов.
+JWT/OIDC Discovery не включаются; параметров их настройки в роли пока нет. Защита фильтров от form-body
+остаётся включённой на обеих версиях; для дополнительных аккаунтов Grafana использует GET.
+Нативные соединения 8400/8401 остаются без TLS в OSS.
+
+Оба Molecule-сценария принимают одну версию для загрузки бинарников и настройки роли:
+
+```bash
+VM_TEST_VERSION=1.130.0 molecule test
+VM_TEST_VERSION=1.146.0 molecule test
+VM_TEST_VERSION=1.130.0 molecule test -s single_host
+VM_TEST_VERSION=1.146.0 molecule test -s single_host
+```
+
+Для API-, dry- и tag-тестов версии 1.146.0 задайте `VM_TEST_VERSION=1.146.0`; для API- и tag-тестов также задайте `VM_TEST_BIN_DIR` с бинарниками этой версии.
+
+
+## Разделение доступа и наблюдение за аутентификацией
+
+Аккаунт `grafana` обслуживает datasource: query, query_range, series, labels,
+label values, metadata, status/buildinfo и query_exemplars. Последний endpoint
+VictoriaMetrics возвращает как заглушку совместимости. Все пути перечислены явно.
+GUI, export, запись, прочие status API и служебные операции этому аккаунту не разрешены.
+Дополнительные `vmauth_read_users` сохраняют пять API с фильтрацией данных; metadata
+и GUI им не добавляются. Основные запросы Grafana проверяются по API; отдельные
+плагины и дополнительные функции могут требовать самостоятельной проверки.
+
+Для браузерного доступа задайте пароль отдельного аккаунта:
+
+```yaml
+victoriametrics_cluster_vmauth_gui_enabled: true
+victoriametrics_cluster_vmauth_gui_username: gui
+victoriametrics_cluster_password_gui: "{{ vault_vm_gui_password }}"
+# Вариант HashiCorp Vault задаётся через переменную пароля в defaults.
+```
+
+GUI включён по умолчанию. Задайте отдельный пароль от 12 символов через
+`victoriametrics_cluster_password_gui` в inventory, group_vars или Vault.
+Для отключения задайте `victoriametrics_cluster_vmauth_gui_enabled: false`.
+Адреса: `/vmui/`, `/vmagent/`, `/vmalert/`. Разрешены базовые запросы VMUI,
+страницы targets/service-discovery vmagent, группы/правила/alerts/notifiers vmalert
+и их CSS/JS. Для абсолютных ссылок приложений разрешены соответствующие страницы
+`/diag/vmagent/<узел>/...` и `/diag/vmalert/<узел>/...`. GUI-пользователь видит данные
+всего настроенного tenant; фильтры дополнительных аккаунтов к нему не применяются.
+Кардинальность и другие диагностические экраны VMUI не включены в базовый GUI-доступ.
+Ссылки приложений на config, flags, reload и profiling не предоставляют GUI-пользователю
+права на эти операции. Для нового GUI используйте отдельные браузерные учётные данные.
+
+Диагностический аккаунт получает только явно перечисленные URL выбранного процесса:
+metrics, health/readiness и flags; дополнительно — состояние целей vmagent,
+API чтения правил/alerts/notifiers vmalert, tenant-scoped status/tsdb vmselect.
+Корень диагностического URL не является разрешением всего HTTP API.
+`flags` раскрывает настройки процесса и предназначен для доверенной диагностики.
+Snapshot, force_flush/force_merge, reset cache, reload, config, pprof, запись и
+удаление рядов через диагностический аккаунт запрещены.
+
+| Параметр | По умолчанию | Назначение |
+|---|---|---|
+| `victoriametrics_cluster_vmauth_gui_enabled` | `true` | Включить отдельный GUI-аккаунт |
+| `victoriametrics_cluster_vmauth_gui_username` | `gui` | Имя GUI-пользователя |
+| `victoriametrics_cluster_password_gui` | `CHANGE_ME` | Отдельный секрет GUI |
+| `victoriametrics_cluster_vmauth_access_log_users` | `[]` | Имена активных аккаунтов для журналирования запросов; только 1.146.0 |
+| `victoriametrics_cluster_vmauth_access_log_skip_status_codes` | `[]` | Не журналировать эти HTTP-коды у выбранных пользователей |
+| `victoriametrics_cluster_vmauth_log_invalid_auth_tokens` | `false` | Диагностический флаг upstream, записывающий предъявленные токены |
+| `victoriametrics_cluster_vmauth_auth_errors_alert_enabled` | `false` | Создать правило ошибок аутентификации |
+| `victoriametrics_cluster_vmauth_auth_errors_alert_window` | `5m` | Окно increase; положительная длительность с одной единицей |
+| `victoriametrics_cluster_vmauth_auth_errors_alert_threshold` | `0` | Порог количества ошибок; срабатывание при превышении |
+| `victoriametrics_cluster_vmauth_auth_errors_alert_for` | `0s` | Продолжительность условия перед срабатыванием |
+
+Пример для 1.146.0:
+
+```yaml
+victoriametrics_cluster_version: "1.146.0"
+victoriametrics_cluster_vmauth_access_log_users: [diagnostics, gui]
+victoriametrics_cluster_vmauth_access_log_skip_status_codes: []
+victoriametrics_cluster_vmauth_auth_errors_alert_enabled: true
+victoriametrics_cluster_vmauth_auth_errors_alert_threshold: 5
+victoriametrics_cluster_vmauth_auth_errors_alert_window: "5m"
+```
+
+В этом примере GUI нужно включить и задать его пароль, как показано выше.
+Можно выбрать штатных пользователей и дополнительные аккаунты чтения. Неизвестные,
+выключенные и повторяющиеся имена отвергаются. Access log на 1.130.0 отвергается
+до изменения файлов, в том числе в dry. Формат журнала формирует vmauth;
+записи доступны через `journalctl -u vmauth` на уровне INFO. Уровень loggerLevel
+должен разрешать INFO для работы access log. Записи могут содержать URL и выражения
+запросов. У общего аккаунта Grafana журнал показывает сервисный аккаунт datasource.
+По умолчанию журналирование запросов выключено для всех аккаунтов.
+
+**`logInvalidAuthTokens` не является безопасным журналом аудита:** обе поддерживаемые
+версии включают предъявленные токены в сообщения об ошибках (в том числе в HTTP-ответ).
+Basic-токен декодируется в логин/пароль. Оставляйте переключатель выключенным для
+постоянной эксплуатации. Счётчик ошибок и правило vmalert работают без него.
+`dump_request_on_errors` роль не включает.
+
+Правило сохраняется в `vmalert/rules/alerts/vmauth-auth-errors.rules`. Оно вычисляет
+`sum by (cluster) (increase(vmauth_http_request_errors_total{cluster="<имя кластера>",reason="invalid_auth_token"}[5m])) > <порог>`.
+Отсутствующие учётные данные первоначального Basic Auth challenge не включаются
+в этот счётчик. При выключении правила его файл удаляется. Для уведомлений нужны
+настроенные notifier URL; иначе остаётся штатный режим blackhole.
+
+Тег `vmauth` применяет аккаунты, разрешённые маршруты и настройки журналирования
+только vmauth. Правило применяется полным запуском или тегом `alerts` и затрагивает
+vmalert. Dry остаётся просмотром конфигурации vmauth и не планирует файлы правил.
+При миграции перенесите браузерные подключения с `grafana` на отдельный GUI-аккаунт;
+диагностические учётные данные больше не дают прав на обслуживание.
+
+Molecule может использовать готовые официальные бинарники с контроллера:
+`VM_TEST_BIN_DIR=/path/to/binaries VM_TEST_VERSION=1.146.0 molecule test`.
+Версии бинарников проверяются ролью; без переменной используются загрузки из GitHub.
+
+## Персональный административный доступ
+
+По умолчанию `victoriametrics_cluster_vmauth_admin_users` содержит `admin-vim`
+со всеми десятью разрешениями из таблицы ниже. Это отдельный аккаунт обслуживания.
+Для одного администратора достаточно задать два новых секрета:
+
+```yaml
+victoriametrics_cluster_password_admin_vim: "{{ vault_vm_admin_vim_password }}"
+victoriametrics_cluster_password_admin_api: "{{ vault_vm_admin_api_seed }}"
+```
+
+Пароль пользователя и seed должны отличаться друг от друга и от остальных паролей.
+Минимум — 12 символов; для seed используйте случайный длинный секрет, например 32 символа.
+`CHANGE_ME` не принимается. Production-секреты задавайте в inventory/group_vars,
+Ansible Vault или через переменные с lookup HashiCorp Vault из defaults.
+Роль не создаёт одинаковый готовый пароль для всех установок.
+
+| Переменная | По умолчанию | Назначение |
+|---|---|---|
+| `victoriametrics_cluster_vmauth_admin_users` | `[admin-vim]` со всеми перечисленными правами | Список администраторов |
+| `victoriametrics_cluster_password_admin_vim` | `CHANGE_ME` | Пароль встроенного примера |
+| `victoriametrics_cluster_password_admin_api` | `CHANGE_ME` | Отдельный seed ключей операций backend |
+| `victoriametrics_cluster_admin_keys` | Семь различных SHA-256 значений от `seed:имя_операции` | Ключи `snapshot`, `delete_series`, `force_merge`, `force_flush`, `reset_cache`, `reload`, `profiling` |
+
+Для нескольких персональных аккаунтов замените весь список:
+
+```yaml
+victoriametrics_cluster_password_admin_api: "{{ vault_vm_admin_api_seed }}"
+victoriametrics_cluster_vmauth_admin_users:
+  - username: admin-ivanov
+    password: "{{ vault_vm_admin_ivanov_password }}"
+    permissions: [snapshots_read, snapshots_create, snapshots_delete]
+    nodes: [vm01, vm02, vm03]
+  - username: admin-petrov
+    password: "{{ vault_vm_admin_petrov_password }}"
+    permissions: [cache_reset, reload_vmagent, reload_vmalert]
+    nodes: [vm01]
+```
+
+Замена списка удаляет `admin-vim` из vmauth. Отсутствующее `nodes` означает все узлы
+inventory-группы кластера. `permissions` и явно заданное `nodes` должны быть непустыми
+списками без повторов. Неизвестные поля, операции, узлы, повторяющиеся имена и пароли
+отклоняются. Имена аккаунтов чтения и встроенных сервисных аккаунтов зарезервированы.
+
+Чтобы удалить все административные аккаунты:
+
+```yaml
+victoriametrics_cluster_vmauth_admin_users: []
+```
+
+Защита backend ключами сохраняется и при пустом списке. Seed по-прежнему необходим;
+пароль `password_admin_vim` нужен только когда на него ссылается активный аккаунт.
+Вместо производных ключей можно задать всю карту `admin_keys` семью самостоятельными
+секретами. Они должны быть уникальны и отличаться от seed и паролей пользователей.
+
+| Разрешение | Компонент | Суффикс административного URL |
+|---|---|---|
+| `snapshots_read` | vmstorage | `/snapshot/list` |
+| `snapshots_create` | vmstorage | `/snapshot/create` |
+| `snapshots_delete` | vmstorage | `/snapshot/delete?snapshot=NAME` |
+| `series_delete` | vmselect | `/delete/0/prometheus/api/v1/admin/tsdb/delete_series?match[]=SELECTOR` |
+| `cache_reset` | vmselect | `/internal/resetRollupResultCache` |
+| `force_merge` | vmstorage | `/internal/force_merge?partition_prefix=YYYY_MM` |
+| `force_flush` | vmstorage | `/internal/force_flush` |
+| `reload_vmagent` | vmagent | `/-/reload` |
+| `reload_vmalert` | vmalert | `/-/reload` |
+| `profiling_read` | vmstorage, vminsert, vmselect, vmagent, vmalert | `/debug/pprof/`, `cmdline`, `profile`, `symbol`, `trace`, `allocs`, `block`, `goroutine`, `heap`, `mutex`, `threadcreate` |
+
+Общий формат: `/admin/<компонент>/<inventory_hostname><суффикс>` на внешнем порту
+vmauth. Tenant `0` в таблице заменяется значением `account_id`. `snapshots_delete`
+разрешает удаление любого указанного снимка выбранного узла. Весь набор прав означает
+перечисленные операции: `snapshot/delete_all`, просмотр конфигураций, сброс статистики
+имён метрик и reload самого vmauth не публикуются. GUI и обычные query API автоматически
+администраторам не добавляются. Для просмотра используйте аккаунты GUI/диагностики.
+
+Примеры запросов; curl запросит пароль пользователя:
+
+```bash
+curl --cacert root.cer --user admin-vim \
+  'https://vm01:8427/admin/vmstorage/vm02/snapshot/list'
+curl --cacert root.cer --user admin-vim --request POST \
+  'https://vm01:8427/admin/vmstorage/vm02/snapshot/create'
+curl --cacert root.cer --user admin-vim --request POST \
+  'https://vm01:8427/admin/vmselect/vm01/delete/0/prometheus/api/v1/admin/tsdb/delete_series?match%5B%5D=obsolete_metric'
+```
+
+Все параметры передаются в URL, в том числе `match[]`, `snapshot`, `seconds` и
+`partition_prefix`. Form/multipart-тело игнорируется: роль фиксирует Content-Type,
+чтобы параметр `authKey` из тела не заменил серверный ключ. Ключ в URL клиента тоже
+заменяется ключом настроенного маршрута; пользователю знать его не требуется.
+Неизвестные пути запрещены; проверка HTTP-метода остаётся за обработчиком компонента.
+Некоторые изменяющие API поддерживаемых версий принимают и GET, поэтому не открывайте
+административные ссылки из недоверенных источников в браузере с сохранённой Basic Auth.
+
+Снимок/flush/merge затрагивает конкретный vmstorage, сброс кэша — конкретный vmselect.
+Удаление рядов через выбранный vmselect действует на tenant по всему кластеру;
+`nodes` не ограничивает его данными одного узла. Каждый маршрут имеет один backend,
+DNS-размножение backend отключено, `retry_status_codes: []` отменяет повторы по HTTP-кодам.
+Upstream vmauth обеих версий может повторить запрос при отдельных сетевых сбоях;
+гарантии однократного выполнения нет. После неопределённого результата проверяйте
+состояние перед повторным запуском.
+
+Backend использует защищённые файлы `admin-<операция>-authkey` с режимом `0600`.
+Роль настраивает snapshotAuthKey, deleteAuthKey, forceMergeAuthKey, forceFlushAuthKey,
+search.resetCacheAuthKey, reloadAuthKey и pprofAuthKey там, где они поддерживаются.
+Для этих обработчиков одного внутреннего Basic Auth недостаточно. Другие служебные
+API по-прежнему требуют сетевой изоляции и защиты внутреннего пароля. Нельзя
+переопределять управляемые ключи, httpAuth, HTTP-listener и pathPrefix через extra_args.
+
+Первое включение и изменение seed/ключей выполняйте **полным запуском роли**.
+При обновлении существующей установки задайте новые секреты до запуска.
+Для HA меняйте узлы последовательно с проверкой состояния между узлами; во время
+ротации общих ключей административные запросы к ещё не обновлённым узлам могут не пройти.
+После полной настройки пользователей и права можно менять через `--tags vmauth`.
+Этот тег проверяет ключевые файлы и параметры backend на узлах; при отличиях требует
+полный запуск и не перезапускает backend. Проверка читает файлы и не доказывает,
+что процесс перечитал параметры после ручного изменения вне роли.
+
+Режим `vmauth_dry` показывает добавление/удаление аккаунтов и изменения маршрутов,
+узлов, паролей и ключей с редактированием секретов, без применения. Он не выполняет
+проверку готовности backend и не является планом изменения файлов всех компонентов.
+
+На `1.146.0` access log автоматически включён для каждого администратора, включая
+отклонённые маршруты; успешные коды не исключаются глобальным skip_status_codes.
+Оставляйте уровень журнала INFO. На `1.130.0` встроенного access log этой модели нет.
+Журнал фиксирует запрос, пользователя и HTTP-ответ, а не завершение фоновой операции.
+Ошибки проксирования upstream могут включать backend URL с `authKey`: защищайте
+доступ к journal и выгрузкам логов. Dry-отчёт и вывод задач скрывают ключи.

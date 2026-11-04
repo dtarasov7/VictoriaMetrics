@@ -7,67 +7,142 @@
   {'name': 'vminsert', 'port': victoriametrics_cluster_vminsert_http_port},
   {'name': 'vmselect', 'port': victoriametrics_cluster_vmselect_http_port}
 ] %}
+{% set read_paths = ['/api/v1/query', '/api/v1/query_range', '/api/v1/series', '/api/v1/labels', '/api/v1/label/[^/]+/values', '/api/v1/metadata', '/api/v1/status/buildinfo', '/api/v1/query_exemplars'] %}
+{% set diagnostic_paths = {
+  'vmstorage': ['/metrics', '/health', '/-/healthy', '/-/ready', '/flags'],
+  'vminsert': ['/metrics', '/health', '/-/healthy', '/-/ready', '/flags'],
+  'vmselect': ['/metrics', '/health', '/-/healthy', '/-/ready', '/flags', '/select/' + (victoriametrics_cluster_account_id | regex_escape) + '/prometheus/api/v1/status/tsdb'],
+  'vmagent': ['/metrics', '/health', '/-/healthy', '/-/ready', '/ready', '/flags', '/targets', '/service-discovery', '/api/v1/targets'],
+  'vmalert': ['/metrics', '/health', '/-/healthy', '/-/ready', '/flags', '/api/v1/(rules|alerts|notifiers|alert|rule|group)']
+} %}
+{% macro access_log(name) %}
+{% if name in victoriametrics_cluster_vmauth_access_log_users %}
+    access_log:
+      filters:
+        skip_status_codes: {{ victoriametrics_cluster_vmauth_access_log_skip_status_codes | to_json }}
+{% endif %}
+{% endmacro %}
 users:
 {% if victoriametrics_cluster_diagnostics_enabled %}
   - username: {{ victoriametrics_cluster_vmauth_diagnostics_username | to_json }}
+{% if victoriametrics_cluster_internal_http_tls_enabled | bool %}
+    tls_ca_file: {{ (victoriametrics_cluster_ssl_dir + '/' + (victoriametrics_cluster_cacertfile | basename)) | to_json }}
+{% endif %}
     password: {{ victoriametrics_cluster_password_diagnostics | to_json }}
+{{ access_log(victoriametrics_cluster_vmauth_diagnostics_username) }}
     url_map:
 {% for host in groups[victoriametrics_cluster_group] %}
 {% for component in diagnostic_components %}
       - src_paths:
-          - {{ ((victoriametrics_cluster_diagnostics_path_prefix | regex_escape) + '/' + component.name + '/' + (host | regex_escape) + '(/.*)?') | to_json }}
-        url_prefix: "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ component.port }}/"
+{% for path in diagnostic_paths[component.name] %}
+          - {{ ((victoriametrics_cluster_diagnostics_path_prefix | regex_escape) + '/' + component.name + '/' + (host | regex_escape) + path) | to_json }}
+{% endfor %}
+        url_prefix: "{{ victoriametrics_cluster_internal_http_scheme }}://{{ hostvars[host].victoriametrics_cluster_node_address | default(host if (victoriametrics_cluster_internal_http_tls_enabled | bool) else (hostvars[host].ansible_host | default(host))) }}:{{ component.port }}/"
         headers:
           - {{ ('Authorization: ' + backend_authorization) | to_json }}
 {% endfor %}
 {% endfor %}
-
 {% endif %}
   - username: {{ victoriametrics_cluster_vmauth_grafana_username | to_json }}
+{% if victoriametrics_cluster_internal_http_tls_enabled | bool %}
+    tls_ca_file: {{ (victoriametrics_cluster_ssl_dir + '/' + (victoriametrics_cluster_cacertfile | basename)) | to_json }}
+{% endif %}
     password: {{ victoriametrics_cluster_password_grafana | to_json }}
+{{ access_log(victoriametrics_cluster_vmauth_grafana_username) }}
     url_map:
       - src_paths:
-          - "/vmagent(/.*)?"
-{% if victoriametrics_cluster_diagnostics_enabled %}
-        drop_src_path_prefix_parts: 1
-{% endif %}
-        url_prefix:
-{% for host in groups[victoriametrics_cluster_group] %}
-          - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vmagent_http_port }}{% if victoriametrics_cluster_diagnostics_enabled %}{{ victoriametrics_cluster_diagnostics_path_prefix }}/vmagent/{{ host }}{% endif %}/"
+{% for path in read_paths %}
+          - {{ path | to_json }}
 {% endfor %}
-        headers:
-          - {{ ('Authorization: ' + backend_authorization) | to_json }}
-        load_balancing_policy: least_loaded
-        retry_status_codes: [500, 502, 503]
-      - src_paths:
-          - "/vmalert(/.*)?"
-{% if victoriametrics_cluster_diagnostics_enabled %}
-        drop_src_path_prefix_parts: 1
-{% endif %}
         url_prefix:
 {% for host in groups[victoriametrics_cluster_group] %}
-          - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vmalert_http_port }}{% if victoriametrics_cluster_diagnostics_enabled %}{{ victoriametrics_cluster_diagnostics_path_prefix }}/vmalert/{{ host }}{% endif %}/"
-{% endfor %}
-        headers:
-          - {{ ('Authorization: ' + backend_authorization) | to_json }}
-        load_balancing_policy: least_loaded
-        retry_status_codes: [500, 502, 503]
-      - src_paths:
-          - ".*"
-        url_prefix:
-{% for host in groups[victoriametrics_cluster_group] %}
-          - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vmselect_http_port }}{% if victoriametrics_cluster_diagnostics_enabled %}{{ victoriametrics_cluster_diagnostics_path_prefix }}/vmselect/{{ host }}{% endif %}/select/{{ victoriametrics_cluster_account_id }}/prometheus/"
+          - "{{ victoriametrics_cluster_internal_http_scheme }}://{{ hostvars[host].victoriametrics_cluster_node_address | default(host if (victoriametrics_cluster_internal_http_tls_enabled | bool) else (hostvars[host].ansible_host | default(host))) }}:{{ victoriametrics_cluster_vmselect_http_port }}{% if victoriametrics_cluster_diagnostics_enabled %}{{ victoriametrics_cluster_diagnostics_path_prefix }}/vmselect/{{ host }}{% endif %}/select/{{ victoriametrics_cluster_account_id }}/prometheus/"
 {% endfor %}
         headers:
           - {{ ('Authorization: ' + backend_authorization) | to_json }}
         load_balancing_policy: least_loaded
         retry_status_codes: [500, 502, 503]
 
+{% if victoriametrics_cluster_vmauth_gui_enabled | bool %}
+  - username: {{ victoriametrics_cluster_vmauth_gui_username | to_json }}
+{% if victoriametrics_cluster_internal_http_tls_enabled | bool %}
+    tls_ca_file: {{ (victoriametrics_cluster_ssl_dir + '/' + (victoriametrics_cluster_cacertfile | basename)) | to_json }}
+{% endif %}
+    password: {{ victoriametrics_cluster_password_gui | to_json }}
+{{ access_log(victoriametrics_cluster_vmauth_gui_username) }}
+    url_map:
+      - src_paths:
+{% for path in read_paths %}
+          - {{ path | to_json }}
+{% endfor %}
+          - "/vmui(/.*)?"
+        url_prefix:
+{% for host in groups[victoriametrics_cluster_group] %}
+          - "{{ victoriametrics_cluster_internal_http_scheme }}://{{ hostvars[host].victoriametrics_cluster_node_address | default(host if (victoriametrics_cluster_internal_http_tls_enabled | bool) else (hostvars[host].ansible_host | default(host))) }}:{{ victoriametrics_cluster_vmselect_http_port }}{% if victoriametrics_cluster_diagnostics_enabled %}{{ victoriametrics_cluster_diagnostics_path_prefix }}/vmselect/{{ host }}{% endif %}/select/{{ victoriametrics_cluster_account_id }}/prometheus/"
+{% endfor %}
+        headers:
+          - {{ ('Authorization: ' + backend_authorization) | to_json }}
+        load_balancing_policy: least_loaded
+        retry_status_codes: [500, 502, 503]
+      - src_paths:
+          - "/vmagent/?"
+          - "/vmagent/(targets|service-discovery)"
+          - "/vmagent/api/v1/targets"
+          - "/vmagent/static/.*"
+{% if victoriametrics_cluster_diagnostics_enabled %}
+        drop_src_path_prefix_parts: 1
+{% endif %}
+        url_prefix:
+{% for host in groups[victoriametrics_cluster_group] %}
+          - "{{ victoriametrics_cluster_internal_http_scheme }}://{{ hostvars[host].victoriametrics_cluster_node_address | default(host if (victoriametrics_cluster_internal_http_tls_enabled | bool) else (hostvars[host].ansible_host | default(host))) }}:{{ victoriametrics_cluster_vmagent_http_port }}{% if victoriametrics_cluster_diagnostics_enabled %}{{ victoriametrics_cluster_diagnostics_path_prefix }}/vmagent/{{ host }}{% endif %}/"
+{% endfor %}
+        headers:
+          - {{ ('Authorization: ' + backend_authorization) | to_json }}
+        load_balancing_policy: least_loaded
+        retry_status_codes: [500, 502, 503]
+      - src_paths:
+          - "/vmalert/?"
+          - "/vmalert/vmalert/?"
+          - "/vmalert/vmalert/(groups|alerts|alert|rule|notifiers)"
+          - "/vmalert/vmalert/static/.*"
+          - "/vmalert/(api/v1/(rules|alerts|notifiers|alert|rule|group)|rules)"
+{% if victoriametrics_cluster_diagnostics_enabled %}
+        drop_src_path_prefix_parts: 1
+{% endif %}
+        url_prefix:
+{% for host in groups[victoriametrics_cluster_group] %}
+          - "{{ victoriametrics_cluster_internal_http_scheme }}://{{ hostvars[host].victoriametrics_cluster_node_address | default(host if (victoriametrics_cluster_internal_http_tls_enabled | bool) else (hostvars[host].ansible_host | default(host))) }}:{{ victoriametrics_cluster_vmalert_http_port }}{% if victoriametrics_cluster_diagnostics_enabled %}{{ victoriametrics_cluster_diagnostics_path_prefix }}/vmalert/{{ host }}{% endif %}/"
+{% endfor %}
+        headers:
+          - {{ ('Authorization: ' + backend_authorization) | to_json }}
+        load_balancing_policy: least_loaded
+        retry_status_codes: [500, 502, 503]
+{% if victoriametrics_cluster_diagnostics_enabled %}
+{# These UIs emit absolute links containing the backend http.pathPrefix. #}
+{% for host in groups[victoriametrics_cluster_group] %}
+{% for component in diagnostic_components if component.name in ['vmagent', 'vmalert'] %}
+      - src_paths:
+{% set gui_paths = ['/', '/targets', '/service-discovery', '/api/v1/targets', '/static/.*'] if component.name == 'vmagent' else ['/', '/vmalert/?', '/vmalert/(groups|alerts|alert|rule|notifiers)', '/vmalert/static/.*', '/api/v1/(rules|alerts|notifiers|alert|rule|group)', '/rules'] %}
+{% for path in gui_paths %}
+          - {{ ((victoriametrics_cluster_diagnostics_path_prefix | regex_escape) + '/' + component.name + '/' + (host | regex_escape) + path) | to_json }}
+{% endfor %}
+        url_prefix: "{{ victoriametrics_cluster_internal_http_scheme }}://{{ hostvars[host].victoriametrics_cluster_node_address | default(host if (victoriametrics_cluster_internal_http_tls_enabled | bool) else (hostvars[host].ansible_host | default(host))) }}:{{ component.port }}/"
+        headers:
+          - {{ ('Authorization: ' + backend_authorization) | to_json }}
+{% endfor %}
+{% endfor %}
+{% endif %}
+{% endif %}
+
   - username: {{ victoriametrics_cluster_vmauth_prometheus_username | to_json }}
+{% if victoriametrics_cluster_internal_http_tls_enabled | bool %}
+    tls_ca_file: {{ (victoriametrics_cluster_ssl_dir + '/' + (victoriametrics_cluster_cacertfile | basename)) | to_json }}
+{% endif %}
     password: {{ victoriametrics_cluster_password_prometheus | to_json }}
+{{ access_log(victoriametrics_cluster_vmauth_prometheus_username) }}
     url_prefix:
 {% for host in groups[victoriametrics_cluster_group] %}
-      - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vminsert_http_port }}{% if victoriametrics_cluster_diagnostics_enabled %}{{ victoriametrics_cluster_diagnostics_path_prefix }}/vminsert/{{ host }}{% endif %}/insert/{{ victoriametrics_cluster_account_id }}/prometheus/"
+      - "{{ victoriametrics_cluster_internal_http_scheme }}://{{ hostvars[host].victoriametrics_cluster_node_address | default(host if (victoriametrics_cluster_internal_http_tls_enabled | bool) else (hostvars[host].ansible_host | default(host))) }}:{{ victoriametrics_cluster_vminsert_http_port }}{% if victoriametrics_cluster_diagnostics_enabled %}{{ victoriametrics_cluster_diagnostics_path_prefix }}/vminsert/{{ host }}{% endif %}/insert/{{ victoriametrics_cluster_account_id }}/prometheus/"
 {% endfor %}
     headers:
       - {{ ('Authorization: ' + backend_authorization) | to_json }}
@@ -75,13 +150,17 @@ users:
     retry_status_codes: [500, 502, 503]
 
   - username: {{ victoriametrics_cluster_vmauth_vmalert_username | to_json }}
+{% if victoriametrics_cluster_internal_http_tls_enabled | bool %}
+    tls_ca_file: {{ (victoriametrics_cluster_ssl_dir + '/' + (victoriametrics_cluster_cacertfile | basename)) | to_json }}
+{% endif %}
     password: {{ victoriametrics_cluster_password_vmalert | to_json }}
+{{ access_log(victoriametrics_cluster_vmauth_vmalert_username) }}
     url_map:
       - src_paths:
           - "/api/v1/query(_range)?(/.*)?"
         url_prefix:
 {% for host in groups[victoriametrics_cluster_group] %}
-          - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vmselect_http_port }}{% if victoriametrics_cluster_diagnostics_enabled %}{{ victoriametrics_cluster_diagnostics_path_prefix }}/vmselect/{{ host }}{% endif %}/select/{{ victoriametrics_cluster_account_id }}/prometheus/"
+          - "{{ victoriametrics_cluster_internal_http_scheme }}://{{ hostvars[host].victoriametrics_cluster_node_address | default(host if (victoriametrics_cluster_internal_http_tls_enabled | bool) else (hostvars[host].ansible_host | default(host))) }}:{{ victoriametrics_cluster_vmselect_http_port }}{% if victoriametrics_cluster_diagnostics_enabled %}{{ victoriametrics_cluster_diagnostics_path_prefix }}/vmselect/{{ host }}{% endif %}/select/{{ victoriametrics_cluster_account_id }}/prometheus/"
 {% endfor %}
         headers:
           - {{ ('Authorization: ' + backend_authorization) | to_json }}
@@ -91,9 +170,70 @@ users:
           - "/api/v1/write(/.*)?"
         url_prefix:
 {% for host in groups[victoriametrics_cluster_group] %}
-          - "http://{{ hostvars[host].victoriametrics_cluster_node_address | default(hostvars[host].ansible_host | default(host)) }}:{{ victoriametrics_cluster_vminsert_http_port }}{% if victoriametrics_cluster_diagnostics_enabled %}{{ victoriametrics_cluster_diagnostics_path_prefix }}/vminsert/{{ host }}{% endif %}/insert/{{ victoriametrics_cluster_account_id }}/prometheus/"
+          - "{{ victoriametrics_cluster_internal_http_scheme }}://{{ hostvars[host].victoriametrics_cluster_node_address | default(host if (victoriametrics_cluster_internal_http_tls_enabled | bool) else (hostvars[host].ansible_host | default(host))) }}:{{ victoriametrics_cluster_vminsert_http_port }}{% if victoriametrics_cluster_diagnostics_enabled %}{{ victoriametrics_cluster_diagnostics_path_prefix }}/vminsert/{{ host }}{% endif %}/insert/{{ victoriametrics_cluster_account_id }}/prometheus/"
 {% endfor %}
         headers:
           - {{ ('Authorization: ' + backend_authorization) | to_json }}
         load_balancing_policy: least_loaded
         retry_status_codes: [500, 502, 503]
+
+{% for user in victoriametrics_cluster_vmauth_compiled_users | default([]) %}
+  - username: {{ user.username | to_json }}
+    password: {{ user.password | to_json }}
+{{ access_log(user.username) }}
+{% if victoriametrics_cluster_internal_http_tls_enabled | bool %}
+    tls_ca_file: {{ (victoriametrics_cluster_ssl_dir + '/' + (victoriametrics_cluster_cacertfile | basename)) | to_json }}
+{% endif %}
+    merge_query_args: []
+    url_map:
+      - src_paths:
+          - "/api/v1/query"
+          - "/api/v1/query_range"
+          - "/api/v1/series"
+          - "/api/v1/labels"
+          - "/api/v1/label/[^/]+/values"
+        url_prefix:
+{% for host in groups[victoriametrics_cluster_group] %}
+          - "{{ victoriametrics_cluster_internal_http_scheme }}://{{ hostvars[host].victoriametrics_cluster_node_address | default(host if (victoriametrics_cluster_internal_http_tls_enabled | bool) else (hostvars[host].ansible_host | default(host))) }}:{{ victoriametrics_cluster_vmselect_http_port }}{% if victoriametrics_cluster_diagnostics_enabled %}{{ victoriametrics_cluster_diagnostics_path_prefix }}/vmselect/{{ host }}{% endif %}/select/{{ victoriametrics_cluster_account_id }}/prometheus/{{ user.query }}"
+{% endfor %}
+        headers:
+          # Ignore body parameters: 1.130 merges form-body filters with URL filters via OR.
+          - "Content-Type: application/octet-stream"
+          - {{ ('Authorization: ' + backend_authorization) | to_json }}
+        merge_query_args: []
+        load_balancing_policy: least_loaded
+        retry_status_codes: [500, 502, 503]
+{% endfor %}
+
+{% for user in victoriametrics_cluster_vmauth_compiled_admin_users | default([]) %}
+  - username: {{ user.username | to_json }}
+    password: {{ user.password | to_json }}
+{% if victoriametrics_cluster_internal_http_tls_enabled | bool %}
+    tls_ca_file: {{ (victoriametrics_cluster_ssl_dir + '/' + (victoriametrics_cluster_cacertfile | basename)) | to_json }}
+{% endif %}
+    retry_status_codes: []
+    discover_backend_ips: false
+    merge_query_args: []
+{% if victoriametrics_cluster_version == '1.146.0' %}
+    access_log:
+      filters:
+        skip_status_codes: []
+{% endif %}
+    url_map:
+{% for route in user.routes %}
+{% set host = route.node %}
+{% set port = {'vmstorage': victoriametrics_cluster_vmstorage_http_port, 'vminsert': victoriametrics_cluster_vminsert_http_port, 'vmselect': victoriametrics_cluster_vmselect_http_port, 'vmagent': victoriametrics_cluster_vmagent_http_port, 'vmalert': victoriametrics_cluster_vmalert_http_port}[route.component] %}
+{% set prefix = (victoriametrics_cluster_diagnostics_path_prefix + '/' + route.component + '/' + host) if victoriametrics_cluster_diagnostics_enabled else ('/' + route.component if route.component in ['vmagent', 'vmalert'] else '') %}
+      - src_paths:
+          - {{ ('/admin/' + route.component + '/' + (host | regex_escape) + route.path) | to_json }}
+        drop_src_path_prefix_parts: 3
+        url_prefix: {{ (victoriametrics_cluster_internal_http_scheme + '://' + (hostvars[host].victoriametrics_cluster_node_address | default(host if (victoriametrics_cluster_internal_http_tls_enabled | bool) else (hostvars[host].ansible_host | default(host)))) + ':' + (port | string) + prefix + '/?authKey=' + (victoriametrics_cluster_admin_keys[route.key] | urlencode)) | to_json }}
+        retry_status_codes: []
+        discover_backend_ips: false
+        merge_query_args: []
+        headers:
+          - {{ ('Authorization: ' + backend_authorization) | to_json }}
+          # Parameters belong in the URL. Ignore form bodies, which otherwise override authKey.
+          - "Content-Type: application/octet-stream"
+{% endfor %}
+{% endfor %}

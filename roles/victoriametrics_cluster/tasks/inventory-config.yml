@@ -90,6 +90,30 @@
   notify: victoriametrics_cluster restart vmagent
   tags: targets
 
+- name: inventory-config.yml - Validate authentication errors alert settings
+  ansible.builtin.import_tasks: vmauth-alert-validate.yml
+  tags: alerts
+
+- name: inventory-config.yml - Deploy the optional authentication errors alert
+  ansible.builtin.template:
+    src: "vmauth-auth-errors.rules.j2"
+    dest: "{{ victoriametrics_cluster_vmalert_alert_rules_dir }}/vmauth-auth-errors.rules"
+    owner: "{{ victoriametrics_cluster_user }}"
+    group: "{{ victoriametrics_cluster_group_name }}"
+    mode: "0640"
+    validate: "{{ victoriametrics_cluster_vmalert_binary }} -rule=%s -dryRun"
+  when: victoriametrics_cluster_vmauth_auth_errors_alert_enabled | bool
+  notify: victoriametrics_cluster restart vmalert
+  tags: alerts
+
+- name: inventory-config.yml - Remove the disabled authentication errors alert
+  ansible.builtin.file:
+    path: "{{ victoriametrics_cluster_vmalert_alert_rules_dir }}/vmauth-auth-errors.rules"
+    state: absent
+  when: not (victoriametrics_cluster_vmauth_auth_errors_alert_enabled | bool)
+  notify: victoriametrics_cluster restart vmalert
+  tags: alerts
+
 - name: inventory-config.yml - Deploy alert rules generated from inventory
   ansible.builtin.template:
     src: "inventory-alert.rules.j2"

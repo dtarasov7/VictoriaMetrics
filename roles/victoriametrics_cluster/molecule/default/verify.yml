@@ -8,6 +8,7 @@
     victoriametrics_cluster_password_vmalert: "molecule-vmalert-access"
     victoriametrics_cluster_password_diagnostics: "molecule-diagnostics-access"
     victoriametrics_cluster_password_backend: "molecule-backend-http"
+    victoriametrics_cluster_password_gui: "molecule-gui-browser"
   tasks:
     - name: verify.yml - Read service states
       ansible.builtin.command:
@@ -193,16 +194,17 @@
         - "http://127.0.0.1:8429/diag/vmagent/{{ inventory_hostname }}/"
         - "http://127.0.0.1:8880/diag/vmalert/{{ inventory_hostname }}/"
 
-    - name: verify.yml - Access proxied GUI endpoints with the Grafana account
+    - name: verify.yml - Access proxied GUI endpoints with the browser account
       ansible.builtin.uri:
         url: "{{ item }}"
-        user: grafana
-        password: "{{ victoriametrics_cluster_password_grafana }}"
+        user: gui
+        password: "{{ victoriametrics_cluster_password_gui }}"
         force_basic_auth: true
         status_code: 200
       loop:
         - "http://127.0.0.1:8427/vmagent/"
         - "http://127.0.0.1:8427/vmalert/"
+        - "http://127.0.0.1:8427/vmui/"
       run_once: true
       no_log: true
 
@@ -257,6 +259,48 @@
         that:
           - not victoriametrics_cluster_legacy_file_sd_dir.stat.exists
 
+    - name: verify.yml - Verify HA scrape after stopping one agent
+      run_once: true
+      block:
+        - name: verify.yml - Stop the third agent
+          ansible.builtin.systemd:
+            name: vmagent
+            state: stopped
+          delegate_to: vm-node-3
+
+        - name: verify.yml - Record the agent failure timestamp
+          ansible.builtin.command: date +%s
+          changed_when: false
+          register: victoriametrics_verify_agent_stop_time
+          delegate_to: vm-node-1
+
+        - name: verify.yml - Require a fresh successful scrape of the third storage
+          ansible.builtin.uri:
+            url: >-
+              http://127.0.0.1:8427/api/v1/query?nocache=1&query={{
+              ('(timestamp(up{job="vmstorage",node="vm-node-3"}) > '
+              + ((victoriametrics_verify_agent_stop_time.stdout | int + 15) | string)
+              + ') and (up{job="vmstorage",node="vm-node-3"} == 1)') | urlencode }}
+            user: grafana
+            password: "{{ victoriametrics_cluster_password_grafana }}"
+            force_basic_auth: true
+            return_content: true
+            status_code: 200
+          register: victoriametrics_verify_ha_scrape
+          until:
+            - victoriametrics_verify_ha_scrape.json.status == 'success'
+            - victoriametrics_verify_ha_scrape.json.data.result | length == 1
+          retries: 18
+          delay: 5
+          delegate_to: vm-node-1
+          no_log: true
+      always:
+        - name: verify.yml - Restore the third agent
+          ansible.builtin.systemd:
+            name: vmagent
+            state: started
+          delegate_to: vm-node-3
+
     - name: verify.yml - Stop one storage and select node
       ansible.builtin.systemd:
         name: "{{ item }}"
@@ -294,3 +338,61 @@
         - vmselect
       delegate_to: vm-node-3
       run_once: true
+
+    - name: verify.yml - Reject GUI and administrative routes for read accounts
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:8427{{ item.path }}"
+        user: "{{ item.user }}"
+        password: "{{ item.password }}"
+        force_basic_auth: true
+        validate_certs: false
+        return_content: true
+        status_code: 400
+      loop:
+        - {user: grafana, password: "{{ victoriametrics_cluster_password_grafana }}", path: /vmagent/}
+        - {user: grafana, password: "{{ victoriametrics_cluster_password_grafana }}", path: /vmui/}
+        - {user: gui, password: molecule-gui-browser, path: /vmagent/-/reload}
+        - {user: gui, password: molecule-gui-browser, path: /vmalert/config}
+        - {user: diagnostics, password: "{{ victoriametrics_cluster_password_diagnostics }}", path: /diag/vmstorage/vm-node-1/snapshot/create}
+        - {user: diagnostics, password: "{{ victoriametrics_cluster_password_diagnostics }}", path: /diag/vmagent/vm-node-1/-/reload}
+      no_log: true
+
+    - name: verify.yml - Read the managed authentication errors rule
+      ansible.builtin.slurp:
+        src: /etc/victoriametrics/vmalert/rules/alerts/vmauth-auth-errors.rules
+      register: victoriametrics_cluster_verify_auth_rule
+
+    - name: verify.yml - Verify the cluster scoped authentication errors rule
+      ansible.builtin.assert:
+        that:
+          - "'VmauthAuthenticationErrors' in (victoriametrics_cluster_verify_auth_rule.content | b64decode)"
+          - "'sum by (cluster)' in (victoriametrics_cluster_verify_auth_rule.content | b64decode)"
+
+    - name: verify.yml - Generate a rejected request for authentication alert verification
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:8427/api/v1/query?query=1"
+        user: molecule-invalid-user
+        password: molecule-invalid-password
+        force_basic_auth: true
+        status_code: 401
+      when: victoriametrics_cluster_version == '1.146.0'
+      no_log: true
+
+    - name: verify.yml - Wait for the authentication errors alert to fire
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:8427/diag/vmalert/{{ inventory_hostname }}/api/v1/alerts"
+        user: diagnostics
+        password: "{{ victoriametrics_cluster_password_diagnostics }}"
+        force_basic_auth: true
+        return_content: true
+        status_code: 200
+      register: victoriametrics_cluster_verify_auth_alert
+      until: "'VmauthAuthenticationErrors' in (victoriametrics_cluster_verify_auth_alert.content | default(''))"
+      retries: 12
+      delay: 5
+      run_once: true
+      when: victoriametrics_cluster_version == '1.146.0'
+      no_log: true
+
+    - name: verify.yml - Verify personal administrative access and backend key protection
+      ansible.builtin.include_tasks: ../admin-verify.yml

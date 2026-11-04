@@ -1,4 +1,13 @@
 ---
+- name: ssl.yml - Validate certificate contents
+  ansible.builtin.assert:
+    that:
+      - item.content | trim | length > 0
+    fail_msg: "A TLS certificate or key is empty or unavailable."
+    quiet: true
+  loop: "{{ victoriametrics_cluster_certificates }}"
+  no_log: true
+
 - name: ssl.yml - Create the TLS directory
   ansible.builtin.file:
     path: "{{ victoriametrics_cluster_ssl_dir }}"
@@ -7,7 +16,7 @@
     group: "{{ victoriametrics_cluster_group_name }}"
     mode: "0750"
 
-- name: ssl.yml - Install vmauth TLS files
+- name: ssl.yml - Install component TLS files
   ansible.builtin.copy:
     content: "{{ item.content | trim }}\n"
     dest: "{{ victoriametrics_cluster_ssl_dir }}/{{ item.name }}"
@@ -18,5 +27,5 @@
   loop: "{{ victoriametrics_cluster_certificates }}"
   loop_control:
     label: "{{ item.name }}"
-  notify: victoriametrics_cluster restart vmauth
+  notify: "{{ (victoriametrics_cluster_ssl_restart_components | default(victoriametrics_cluster_components if (victoriametrics_cluster_internal_http_tls_enabled | bool) else ['vmauth', 'vmagent', 'vmalert'])) | map('regex_replace', '^', 'victoriametrics_cluster restart ') | list }}"
   no_log: "{{ victoriametrics_cluster_no_log }}"

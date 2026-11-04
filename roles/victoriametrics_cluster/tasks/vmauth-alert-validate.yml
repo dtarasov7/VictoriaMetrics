@@ -1,0 +1,10 @@
+---
+- name: vmauth-alert-validate.yml - Validate authentication alert settings
+  ansible.builtin.assert:
+    that:
+      - victoriametrics_cluster_vmauth_auth_errors_alert_window is match('^[1-9][0-9]*(ms|s|m|h|d|w|y)$')
+      - victoriametrics_cluster_vmauth_auth_errors_alert_for is match('^[0-9]+(ms|s|m|h|d|w|y)$')
+      - victoriametrics_cluster_vmauth_auth_errors_alert_threshold is number
+      - victoriametrics_cluster_vmauth_auth_errors_alert_threshold is not boolean
+      - victoriametrics_cluster_vmauth_auth_errors_alert_threshold >= 0
+    fail_msg: "Use a positive alert window, a non-negative duration for 'for', and a non-negative numeric threshold."

@@ -9,11 +9,16 @@
     victoriametrics_cluster_local_certs_path: "{{ playbook_dir }}/files/certs/"
     victoriametrics_cluster_manage_package: false
     victoriametrics_cluster_no_log: false
-    victoriametrics_cluster_diagnostics_enabled: true
+    victoriametrics_cluster_vmauth_gui_enabled: true
+    victoriametrics_cluster_password_gui: "molecule-gui-browser"
+    victoriametrics_cluster_vmauth_auth_errors_alert_enabled: true
+    victoriametrics_cluster_vmauth_access_log_users: "{{ ['diagnostics', 'gui'] if victoriametrics_cluster_version == '1.146.0' else [] }}"
     victoriametrics_cluster_password_grafana: "molecule-grafana-read"
     victoriametrics_cluster_password_prometheus: "molecule-prometheus-write"
     victoriametrics_cluster_password_vmalert: "molecule-vmalert-access"
     victoriametrics_cluster_password_diagnostics: "molecule-diagnostics-access"
+    victoriametrics_cluster_password_admin_vim: "molecule-admin-vim-password"
+    victoriametrics_cluster_password_admin_api: "molecule-admin-api-seed"
     victoriametrics_cluster_password_backend: "molecule-backend-http"
   roles:
     - role: victoriametrics_cluster

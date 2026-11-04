@@ -1,0 +1,29 @@
+---
+# Run against an already converged Molecule/inventory cluster with --tags vmauth.
+- name: Configure additional read users without touching other components
+  hosts: victoriametrics_cluster
+  gather_facts: false
+  vars:
+    victoriametrics_cluster_password_grafana: molecule-grafana-read
+    victoriametrics_cluster_password_prometheus: molecule-prometheus-write
+    victoriametrics_cluster_password_vmalert: molecule-vmalert-access
+    victoriametrics_cluster_password_diagnostics: molecule-diagnostics-access
+    victoriametrics_cluster_password_admin_vim: "molecule-admin-vim-password"
+    victoriametrics_cluster_password_admin_api: "molecule-admin-api-seed"
+    victoriametrics_cluster_password_backend: molecule-backend-http
+    victoriametrics_cluster_password_gui: molecule-gui-browser
+    victoriametrics_cluster_vmauth_access_log_users: "{{ ['diagnostics', 'gui', 'limited-reader'] if victoriametrics_cluster_version == '1.146.0' else [] }}"
+    # The vmauth tag must not deploy this rule or restart vmalert.
+    victoriametrics_cluster_vmauth_auth_errors_alert_enabled: true
+    victoriametrics_cluster_vmauth_read_users:
+      - username: limited-reader
+        password: molecule-limited-reader
+        access:
+          mode: exclude
+          exclude:
+            match: any
+            rules:
+              - match: all
+                jobs: [vmstorage]
+  roles:
+    - role: victoriametrics_cluster

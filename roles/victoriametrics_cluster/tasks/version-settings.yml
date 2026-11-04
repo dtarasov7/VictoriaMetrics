@@ -1,0 +1,11 @@
+---
+- name: version-settings.yml - Validate the requested product version
+  ansible.builtin.assert:
+    that:
+      - victoriametrics_cluster_version is string
+      - victoriametrics_cluster_version in ['1.130.0', '1.146.0']
+      - victoriametrics_cluster_package_version is not defined
+    fail_msg: >-
+      Set victoriametrics_cluster_version to "1.130.0" or "1.146.0".
+      Remove the obsolete victoriametrics_cluster_package_version variable;
+      RPM release numbers are selected by the package manager.

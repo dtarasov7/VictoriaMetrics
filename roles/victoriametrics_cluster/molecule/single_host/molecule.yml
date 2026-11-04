@@ -25,6 +25,7 @@ provisioner:
   inventory:
     group_vars:
       victoriametrics_cluster:
+        victoriametrics_cluster_version: "${VM_TEST_VERSION:-1.130.0}"
         ansible_python_interpreter: /usr/bin/python3
 verifier:
   name: ansible

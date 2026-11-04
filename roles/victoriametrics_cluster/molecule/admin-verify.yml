@@ -1,0 +1,66 @@
+---
+- name: admin-verify.yml - Read deployed vmauth configuration
+  ansible.builtin.slurp:
+    src: /etc/victoriametrics/vmauth.yml
+  register: victoriametrics_admin_test_config
+  no_log: true
+
+- name: admin-verify.yml - Find the default administrative account
+  ansible.builtin.set_fact:
+    victoriametrics_admin_test_user: "{{ ((victoriametrics_admin_test_config.content | b64decode | from_yaml).users | selectattr('username', 'equalto', 'admin-vim') | list)[0] }}"
+    victoriametrics_admin_test_scheme: "{{ 'https' if inventory_hostname == 'vm-cluster-single' else 'http' }}"
+  no_log: true
+
+- name: admin-verify.yml - Create a snapshot through the node-specific administrative route
+  ansible.builtin.uri:
+    url: "{{ victoriametrics_admin_test_scheme }}://127.0.0.1:8427/admin/vmstorage/{{ inventory_hostname }}/snapshot/create"
+    method: POST
+    user: admin-vim
+    password: molecule-admin-vim-password
+    force_basic_auth: true
+    validate_certs: false
+    status_code: 200
+  register: victoriametrics_admin_test_snapshot
+
+- name: admin-verify.yml - Verify the snapshot was created on the selected node
+  ansible.builtin.stat:
+    path: "/srv/victoriametrics/vmstorage/snapshots/{{ victoriametrics_admin_test_snapshot.json.snapshot }}"
+  register: victoriametrics_admin_test_snapshot_directory
+
+- name: admin-verify.yml - Assert node routing and administrative access log support
+  ansible.builtin.assert:
+    that:
+      - victoriametrics_admin_test_snapshot_directory.stat.isdir | default(false)
+      - victoriametrics_admin_test_user.retry_status_codes == []
+      - "('access_log' in victoriametrics_admin_test_user) == (victoriametrics_cluster_version == '1.146.0')"
+
+- name: admin-verify.yml - Delete only the created snapshot
+  ansible.builtin.uri:
+    url: "{{ victoriametrics_admin_test_scheme }}://127.0.0.1:8427/admin/vmstorage/{{ inventory_hostname }}/snapshot/delete?snapshot={{ victoriametrics_admin_test_snapshot.json.snapshot }}"
+    method: POST
+    user: admin-vim
+    password: molecule-admin-vim-password
+    force_basic_auth: true
+    validate_certs: false
+    status_code: 200
+
+- name: admin-verify.yml - Reject backend Basic Auth without the snapshot operation key
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:8482/diag/vmstorage/{{ inventory_hostname }}/snapshot/list"
+    user: victoriametrics-internal
+    password: molecule-backend-http
+    force_basic_auth: true
+    status_code: 401
+
+- name: admin-verify.yml - Verify operation key permissions
+  ansible.builtin.stat:
+    path: "/etc/victoriametrics/admin-{{ item }}-authkey"
+  loop: [snapshot, delete_series, force_merge, force_flush, reset_cache, reload, profiling]
+  register: victoriametrics_admin_test_key_files
+
+- name: admin-verify.yml - Require private key files
+  ansible.builtin.assert:
+    that:
+      - item.stat.mode == '0600'
+      - item.stat.pw_name == 'victoriametrics'
+  loop: "{{ victoriametrics_admin_test_key_files.results }}"

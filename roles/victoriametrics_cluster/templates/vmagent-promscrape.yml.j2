@@ -7,62 +7,37 @@ scrape_config_files:
   - "{{ victoriametrics_cluster_vmagent_scrape_config_dir }}/*.yaml"
 
 scrape_configs:
-  - job_name: "victoriametrics-cluster/{{ inventory_hostname }}"
-    basic_auth:
-      username: {{ victoriametrics_cluster_backend_username | to_json }}
-      password_file: {{ victoriametrics_cluster_backend_password_file | to_json }}
-    static_configs:
-{% if victoriametrics_cluster_diagnostics_enabled %}
-      - targets: ["127.0.0.1:{{ victoriametrics_cluster_vmstorage_http_port }}"]
-        labels:
-          __metrics_path__: {{ (victoriametrics_cluster_diagnostics_path_prefix + '/vmstorage/' + inventory_hostname + '/metrics') | to_json }}
-          cluster: "{{ victoriametrics_cluster_name }}"
-          node: "{{ inventory_hostname }}"
-      - targets: ["127.0.0.1:{{ victoriametrics_cluster_vminsert_http_port }}"]
-        labels:
-          __metrics_path__: {{ (victoriametrics_cluster_diagnostics_path_prefix + '/vminsert/' + inventory_hostname + '/metrics') | to_json }}
-          cluster: "{{ victoriametrics_cluster_name }}"
-          node: "{{ inventory_hostname }}"
-      - targets: ["127.0.0.1:{{ victoriametrics_cluster_vmselect_http_port }}"]
-        labels:
-          __metrics_path__: {{ (victoriametrics_cluster_diagnostics_path_prefix + '/vmselect/' + inventory_hostname + '/metrics') | to_json }}
-          cluster: "{{ victoriametrics_cluster_name }}"
-          node: "{{ inventory_hostname }}"
-{% else %}
-      - targets:
-          - "127.0.0.1:{{ victoriametrics_cluster_vmstorage_http_port }}"
-          - "127.0.0.1:{{ victoriametrics_cluster_vminsert_http_port }}"
-          - "127.0.0.1:{{ victoriametrics_cluster_vmselect_http_port }}"
-        labels:
-          cluster: "{{ victoriametrics_cluster_name }}"
-          node: "{{ inventory_hostname }}"
+{% set components = [
+  {'name': 'vmstorage', 'port': victoriametrics_cluster_vmstorage_http_port, 'prefix': ''},
+  {'name': 'vminsert', 'port': victoriametrics_cluster_vminsert_http_port, 'prefix': ''},
+  {'name': 'vmselect', 'port': victoriametrics_cluster_vmselect_http_port, 'prefix': ''},
+  {'name': 'vmagent', 'port': victoriametrics_cluster_vmagent_http_port, 'prefix': '/vmagent'},
+  {'name': 'vmalert', 'port': victoriametrics_cluster_vmalert_http_port, 'prefix': '/vmalert'}
+] %}
+{% for component in components %}
+  - job_name: {{ component.name | to_json }}
+    scheme: {{ victoriametrics_cluster_internal_http_scheme | to_json }}
+{% if victoriametrics_cluster_internal_http_tls_enabled | bool %}
+    tls_config:
+      ca_file: {{ (victoriametrics_cluster_ssl_dir + '/' + (victoriametrics_cluster_cacertfile | basename)) | to_json }}
 {% endif %}
-
-  - job_name: "vmagent/{{ inventory_hostname }}"
-    metrics_path: {{ (((victoriametrics_cluster_diagnostics_path_prefix + '/vmagent/' + inventory_hostname) if victoriametrics_cluster_diagnostics_enabled else '/vmagent') + '/metrics') | to_json }}
     basic_auth:
       username: {{ victoriametrics_cluster_backend_username | to_json }}
       password_file: {{ victoriametrics_cluster_backend_password_file | to_json }}
     static_configs:
-      - targets: ["127.0.0.1:{{ victoriametrics_cluster_vmagent_http_port }}"]
+{% for host in groups[victoriametrics_cluster_group] %}
+      - targets: ["{{ hostvars[host].victoriametrics_cluster_node_address | default(host if (victoriametrics_cluster_internal_http_tls_enabled | bool) else (hostvars[host].ansible_host | default(host))) }}:{{ component.port }}"]
         labels:
-          cluster: "{{ victoriametrics_cluster_name }}"
-          node: "{{ inventory_hostname }}"
+          __metrics_path__: {{ (((victoriametrics_cluster_diagnostics_path_prefix + '/' + component.name + '/' + host) if victoriametrics_cluster_diagnostics_enabled else component.prefix) + '/metrics') | to_json }}
+          cluster: {{ victoriametrics_cluster_name | to_json }}
+          node: {{ host | to_json }}
+          instance: {{ (host + ':' + (component.port | string)) | to_json }}
+{% endfor %}
 
-  - job_name: "vmalert/{{ inventory_hostname }}"
-    metrics_path: {{ (((victoriametrics_cluster_diagnostics_path_prefix + '/vmalert/' + inventory_hostname) if victoriametrics_cluster_diagnostics_enabled else '/vmalert') + '/metrics') | to_json }}
-    basic_auth:
-      username: {{ victoriametrics_cluster_backend_username | to_json }}
-      password_file: {{ victoriametrics_cluster_backend_password_file | to_json }}
-    static_configs:
-      - targets: ["127.0.0.1:{{ victoriametrics_cluster_vmalert_http_port }}"]
-        labels:
-          cluster: "{{ victoriametrics_cluster_name }}"
-          node: "{{ inventory_hostname }}"
-
+{% endfor %}
   - job_name: "vmauth/{{ inventory_hostname }}"
-    scheme: {{ ('https' if victoriametrics_cluster_https else 'http') | to_json }}
-{% if victoriametrics_cluster_https %}
+    scheme: {{ ('https' if (victoriametrics_cluster_vmauth_tls_enabled | bool) else 'http') | to_json }}
+{% if victoriametrics_cluster_vmauth_tls_enabled | bool %}
     tls_config:
       ca_file: {{ (victoriametrics_cluster_ssl_dir + '/' + (victoriametrics_cluster_cacertfile | basename)) | to_json }}
       server_name: {{ victoriametrics_cluster_vmauth_scrape_tls_server_name | to_json }}

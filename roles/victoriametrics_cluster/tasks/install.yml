@@ -11,38 +11,67 @@
     state: present
   when: victoriametrics_cluster_manage_package | bool
 
-- name: install.yml - Install VictoriaMetrics RedOS packages
-  ansible.builtin.package:
-    name: >-
-      {{ victoriametrics_cluster_packages | map('regex_replace', '$',
-         ('-' + victoriametrics_cluster_package_version) if victoriametrics_cluster_package_version | length > 0 else '') | list }}
-    state: present
-  when: victoriametrics_cluster_manage_package | bool
-
 - name: install.yml - Read existing package version locks
   ansible.builtin.command:
-    argv:
-      - yum
-      - versionlock
-      - list
+    argv: [yum, versionlock, list]
   register: victoriametrics_cluster_versionlock_list
   changed_when: false
+  check_mode: false
   when:
     - victoriametrics_cluster_manage_package | bool
     - victoriametrics_cluster_versionlock_enabled | bool
 
-- name: install.yml - Lock VictoriaMetrics package versions
+- name: install.yml - Remove locks for a different requested version
   ansible.builtin.command:
-    argv:
-      - yum
-      - versionlock
-      - add
-      - "{{ item }}"
+    argv: [yum, versionlock, delete, "{{ item }}"]
   loop: "{{ victoriametrics_cluster_packages }}"
   when:
     - victoriametrics_cluster_manage_package | bool
     - victoriametrics_cluster_versionlock_enabled | bool
-    - item not in victoriametrics_cluster_versionlock_list.stdout
+    - >-
+      victoriametrics_cluster_versionlock_list.stdout_lines
+      | select('search', '(^|[0-9]+:)' + (item | regex_escape) + '-([0-9]+:)?[0-9]')
+      | reject('search', '(^|[0-9]+:)' + (item | regex_escape) + '-([0-9]+:)?' + (victoriametrics_cluster_version | regex_escape) + '-')
+      | list | length > 0
+
+- name: install.yml - Install the selected VictoriaMetrics product version
+  ansible.builtin.package:
+    name: "{{ victoriametrics_cluster_packages | map('regex_replace', '$', '-' + victoriametrics_cluster_version) | list }}"
+    state: present
+  when: victoriametrics_cluster_manage_package | bool
+  notify:
+    - victoriametrics_cluster restart vmstorage
+    - victoriametrics_cluster restart vminsert
+    - victoriametrics_cluster restart vmselect
+    - victoriametrics_cluster restart vmauth
+    - victoriametrics_cluster restart vmagent
+    - victoriametrics_cluster restart vmalert
+
+- name: install.yml - Verify installed component versions
+  ansible.builtin.import_tasks: version-check.yml
+  when: not ansible_check_mode
+
+- name: install.yml - Refresh package version locks after installation
+  ansible.builtin.command:
+    argv: [yum, versionlock, list]
+  register: victoriametrics_cluster_versionlock_installed
+  changed_when: false
+  check_mode: false
+  when:
+    - victoriametrics_cluster_manage_package | bool
+    - victoriametrics_cluster_versionlock_enabled | bool
+
+- name: install.yml - Lock the installed VictoriaMetrics package versions
+  ansible.builtin.command:
+    argv: [yum, versionlock, add, "{{ item }}"]
+  loop: "{{ victoriametrics_cluster_packages }}"
+  when:
+    - victoriametrics_cluster_manage_package | bool
+    - victoriametrics_cluster_versionlock_enabled | bool
+    - >-
+      victoriametrics_cluster_versionlock_installed.stdout_lines
+      | select('search', '(^|[0-9]+:)' + (item | regex_escape) + '-([0-9]+:)?' + (victoriametrics_cluster_version | regex_escape) + '-')
+      | list | length == 0
 
 - name: install.yml - Remove legacy file SD directory
   ansible.builtin.file:
