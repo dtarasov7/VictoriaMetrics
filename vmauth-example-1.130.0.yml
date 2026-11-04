@@ -1,0 +1,634 @@
+# ПРИМЕР ДЛЯ СОГЛАСОВАНИЯ С ИНФОРМАЦИОННОЙ БЕЗОПАСНОСТЬЮ. Дата: 2026-10-28.
+# Версия OSS VictoriaMetrics: 1.130.0.
+# Активный YAML получен из templates/vmauth.yml.j2 текущей роли victoriametrics_cluster.
+# Комментарии добавлены для обсуждения. Рабочие пароли и ключи сюда не копировались.
+# Все DEMO-пароли, ключи authKey и внутренний Basic-заголовок — публичные учебные значения.
+# Перед внедрением требуется заменить их согласованными секретами через inventory/Vault.
+#
+# Для компактности показан одноузловой КЛАСТЕР (vmstorage/vminsert/vmselect), tenant 0.
+# Это не vmsingle: порта 8428 нет. Узел inventory: vm01, адрес: vm01.example.net.
+# Внешний вход: https://vm01.example.net:8427. Внутренний HTTP API также использует HTTPS.
+# CA backend: /etc/victoriametrics/ssl/root.cer; SAN сертификата должен включать vm01.example.net.
+# Роль задаёт TLS слушателя флагами процесса, они не являются полями этого YAML.
+# Нативные порты vmstorage 8400/8401 остаются без TLS в OSS.
+#
+# МАТРИЦА ВОЗМОЖНОСТЕЙ:
+# Basic Auth: генерируется ролью для всех активных записей users ниже.
+# JWT/OIDC: роль сейчас НЕ генерирует. Статус версии и варианты обсуждения — в конце файла.
+# Разрешения определяются url_map, а не названием пользователя. Нет анонимного доступа.
+# Граница доступа действует при обращении через vmauth: прямой доступ к backend нужно ограничить.
+# Authorization клиента проверяется vmauth, затем заменяется внутренним Basic Auth для backend.
+# Значение после Basic — Base64, оно обратимо и не является шифрованием пароля.
+#
+# Полный администратор означает десять разрешений роли, а не произвольный доступ к API.
+# Запрещённые маршруты включают snapshot/delete_all, config, reload самого vmauth.
+# Диагностика и profiling могут раскрывать внутреннюю информацию, а profiling создавать нагрузку.
+# Снимки содержат данные локального vmstorage; их удаление не удаляет рабочие данные.
+# Удаление рядов необратимо через API и относится ко всему tenant, а не к одному vmstorage.
+#
+# Минимальные параметры воспроизведения в inventory/group_vars (это комментарии, не поля vmauth):
+# victoriametrics_cluster_version: 1.130.0
+# victoriametrics_cluster_mode: single_host
+# victoriametrics_cluster_account_id: '0'
+# victoriametrics_cluster_vmauth_tls_enabled: true
+# victoriametrics_cluster_internal_http_tls_enabled: true
+# victoriametrics_cluster_vmauth_gui_enabled: true
+# victoriametrics_cluster_password_admin_api: DEMO-dedicated-admin-api-seed
+# victoriametrics_cluster_vmauth_read_users:
+# - username: reader-all
+#   password: DEMO-reader-all-password
+#   access:
+#     mode: all
+# - username: reader-no-node
+#   password: DEMO-reader-no-node-password
+#   access:
+#     mode: exclude
+#     exclude:
+#       match: any
+#       rules:
+#       - match: any
+#         jobs:
+#         - node-exporter
+#         metric_prefixes:
+#         - node_
+# - username: reader-apps
+#   password: DEMO-reader-apps-password
+#   access:
+#     mode: include
+#     include:
+#       match: any
+#       rules:
+#       - match: all
+#         jobs:
+#         - payments
+#         metric_prefixes:
+#         - payments_
+#       - match: all
+#         jobs:
+#         - billing
+#         metric_prefixes:
+#         - billing_
+#     exclude:
+#       match: any
+#       rules:
+#       - match: any
+#         metrics:
+#         - payments_secret_total
+#         - billing_secret_total
+# victoriametrics_cluster_vmauth_admin_users:
+# - username: admin-vim
+#   password: DEMO-admin-vim-password
+#   permissions:
+#   - snapshots_read
+#   - snapshots_create
+#   - snapshots_delete
+#   - series_delete
+#   - cache_reset
+#   - force_merge
+#   - force_flush
+#   - reload_vmagent
+#   - reload_vmalert
+#   - profiling_read
+# - username: backup-operator
+#   password: DEMO-backup-operator-password
+#   permissions:
+#   - snapshots_read
+#   - snapshots_create
+#   nodes:
+#   - vm01
+# victoriametrics_cluster_vmauth_access_log_users: []
+# victoriametrics_cluster_password_grafana: DEMO-grafana-password
+# victoriametrics_cluster_password_prometheus: DEMO-prometheus-password
+# victoriametrics_cluster_password_vmalert: DEMO-vmalert-password
+# victoriametrics_cluster_password_diagnostics: DEMO-diagnostics-password
+# victoriametrics_cluster_password_backend: DEMO-backend-password
+# victoriametrics_cluster_password_gui: DEMO-gui-password
+# Дополнительно host_vars/vm01: victoriametrics_cluster_node_address: vm01.example.net
+# Сертификаты задаются стандартными переменными роли.
+# НАЧАЛО АКТИВНОЙ КОНФИГУРАЦИИ VMAUTH.
+
+users:
+
+# ДИАГНОСТИКА КОНКРЕТНОГО КОМПОНЕНТА.
+# Пример: curl --cacert root.cer --user diagnostics https://vm01.example.net:8427/diag/vmstorage/vm01/metrics
+# Выбор компонента/узла задаёт URL. Этот аккаунт имеет перечисленные маршруты ВСЕХ пяти компонентов.
+# Роль пока не умеет ограничить отдельного диагностического пользователя одним компонентом.
+# Разрешены metrics/health/readiness/flags и отдельные API состояния; snapshot/reload/pprof закрыты.
+# В 1.130.0 нет поля access_log. Персональный журнал запросов потребует внешнего решения; счётчики запросов не заменяют аудит.
+  - username: diagnostics
+    tls_ca_file: /etc/victoriametrics/ssl/root.cer
+    password: DEMO-diagnostics-password
+    url_map:
+    - src_paths:
+      - /diag/vmagent/vm01/metrics
+      - /diag/vmagent/vm01/health
+      - /diag/vmagent/vm01/-/healthy
+      - /diag/vmagent/vm01/-/ready
+      - /diag/vmagent/vm01/ready
+      - /diag/vmagent/vm01/flags
+      - /diag/vmagent/vm01/targets
+      - /diag/vmagent/vm01/service-discovery
+      - /diag/vmagent/vm01/api/v1/targets
+      url_prefix: https://vm01.example.net:8429/
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+    - src_paths:
+      - /diag/vmalert/vm01/metrics
+      - /diag/vmalert/vm01/health
+      - /diag/vmalert/vm01/-/healthy
+      - /diag/vmalert/vm01/-/ready
+      - /diag/vmalert/vm01/flags
+      - /diag/vmalert/vm01/api/v1/(rules|alerts|notifiers|alert|rule|group)
+      url_prefix: https://vm01.example.net:8880/
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+    - src_paths:
+      - /diag/vmstorage/vm01/metrics
+      - /diag/vmstorage/vm01/health
+      - /diag/vmstorage/vm01/-/healthy
+      - /diag/vmstorage/vm01/-/ready
+      - /diag/vmstorage/vm01/flags
+      url_prefix: https://vm01.example.net:8482/
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+    - src_paths:
+      - /diag/vminsert/vm01/metrics
+      - /diag/vminsert/vm01/health
+      - /diag/vminsert/vm01/-/healthy
+      - /diag/vminsert/vm01/-/ready
+      - /diag/vminsert/vm01/flags
+      url_prefix: https://vm01.example.net:8480/
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+    - src_paths:
+      - /diag/vmselect/vm01/metrics
+      - /diag/vmselect/vm01/health
+      - /diag/vmselect/vm01/-/healthy
+      - /diag/vmselect/vm01/-/ready
+      - /diag/vmselect/vm01/flags
+      - /diag/vmselect/vm01/select/0/prometheus/api/v1/status/tsdb
+      url_prefix: https://vm01.example.net:8481/
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+
+# ЧИТАТЕЛЬ БЕЗ ФИЛЬТРА МЕТРИК: все данные tenant 0, только перечисленные API чтения.
+# В Grafana datasource Prometheus: URL https://vm01.example.net:8427, Basic Auth username grafana.
+# Grafana использует сервисный аккаунт: vmauth не видит личный логин пользователя Grafana.
+# GUI, export, запись и административные API этому аккаунту не разрешены.
+  - username: grafana
+    tls_ca_file: /etc/victoriametrics/ssl/root.cer
+    password: DEMO-grafana-password
+    url_map:
+    - src_paths:
+      - /api/v1/query
+      - /api/v1/query_range
+      - /api/v1/series
+      - /api/v1/labels
+      - /api/v1/label/[^/]+/values
+      - /api/v1/metadata
+      - /api/v1/status/buildinfo
+      - /api/v1/query_exemplars
+      url_prefix:
+      - https://vm01.example.net:8481/diag/vmselect/vm01/select/0/prometheus/
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      load_balancing_policy: least_loaded
+      retry_status_codes:
+      - 500
+      - 502
+      - 503
+
+# БРАУЗЕРНЫЙ ДОСТУП: VMUI, страницы vmagent и vmalert; все метрики tenant 0.
+# Примеры URL: /vmui/, /vmagent/, /vmalert/. Это отдельный Basic Auth аккаунт.
+# Наличие кнопки в GUI не разрешает служебный запрос: reload, config и административные API закрыты.
+  - username: gui
+    tls_ca_file: /etc/victoriametrics/ssl/root.cer
+    password: DEMO-gui-password
+    url_map:
+    - src_paths:
+      - /api/v1/query
+      - /api/v1/query_range
+      - /api/v1/series
+      - /api/v1/labels
+      - /api/v1/label/[^/]+/values
+      - /api/v1/metadata
+      - /api/v1/status/buildinfo
+      - /api/v1/query_exemplars
+      - /vmui(/.*)?
+      url_prefix:
+      - https://vm01.example.net:8481/diag/vmselect/vm01/select/0/prometheus/
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      load_balancing_policy: least_loaded
+      retry_status_codes:
+      - 500
+      - 502
+      - 503
+    - src_paths:
+      - /vmagent/?
+      - /vmagent/(targets|service-discovery)
+      - /vmagent/api/v1/targets
+      - /vmagent/static/.*
+      drop_src_path_prefix_parts: 1
+      url_prefix:
+      - https://vm01.example.net:8429/diag/vmagent/vm01/
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      load_balancing_policy: least_loaded
+      retry_status_codes:
+      - 500
+      - 502
+      - 503
+    - src_paths:
+      - /vmalert/?
+      - /vmalert/vmalert/?
+      - /vmalert/vmalert/(groups|alerts|alert|rule|notifiers)
+      - /vmalert/vmalert/static/.*
+      - /vmalert/(api/v1/(rules|alerts|notifiers|alert|rule|group)|rules)
+      drop_src_path_prefix_parts: 1
+      url_prefix:
+      - https://vm01.example.net:8880/diag/vmalert/vm01/
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      load_balancing_policy: least_loaded
+      retry_status_codes:
+      - 500
+      - 502
+      - 503
+    - src_paths:
+      - /diag/vmagent/vm01/
+      - /diag/vmagent/vm01/targets
+      - /diag/vmagent/vm01/service-discovery
+      - /diag/vmagent/vm01/api/v1/targets
+      - /diag/vmagent/vm01/static/.*
+      url_prefix: https://vm01.example.net:8429/
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+    - src_paths:
+      - /diag/vmalert/vm01/
+      - /diag/vmalert/vm01/vmalert/?
+      - /diag/vmalert/vm01/vmalert/(groups|alerts|alert|rule|notifiers)
+      - /diag/vmalert/vm01/vmalert/static/.*
+      - /diag/vmalert/vm01/api/v1/(rules|alerts|notifiers|alert|rule|group)
+      - /diag/vmalert/vm01/rules
+      url_prefix: https://vm01.example.net:8880/
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+
+# ПИСАТЕЛЬ МЕТРИК: внешний Prometheus может отправлять remote_write.
+# В конфигурации внешнего Prometheus (не в этом YAML):
+# remote_write:
+#   - url: https://vm01.example.net:8427/api/v1/write
+#     basic_auth:
+#       username: prometheus
+#       password_file: /etc/prometheus/secrets/vmauth-password
+#     tls_config:
+#       ca_file: /etc/prometheus/certs/root.cer
+# Секрет файла должен совпадать с паролем ниже.
+# В текущей роли этой же учёткой пользуется vmagent; отдельного списка дополнительных писателей нет.
+# ВАЖНО для ИБ: используется общий url_prefix, а не allowlist только /api/v1/write.
+# Доступ распространяется на поддерживаемые vminsert операции под /insert/0/prometheus/,
+# включая import. Это не ограничение конкретными именами метрик; нельзя заявлять «только remote_write».
+  - username: prometheus
+    tls_ca_file: /etc/victoriametrics/ssl/root.cer
+    password: DEMO-prometheus-password
+    url_prefix:
+    - https://vm01.example.net:8480/diag/vminsert/vm01/insert/0/prometheus/
+    headers:
+    - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+    load_balancing_policy: least_loaded
+    retry_status_codes:
+    - 500
+    - 502
+    - 503
+
+# СЕРВИСНЫЙ АККАУНТ vmalert: чтение для правил и запись результатов recording rules.
+# Это технический аккаунт, не персональная административная учётная запись.
+  - username: vmalert
+    tls_ca_file: /etc/victoriametrics/ssl/root.cer
+    password: DEMO-vmalert-password
+    url_map:
+    - src_paths:
+      - /api/v1/query(_range)?(/.*)?
+      url_prefix:
+      - https://vm01.example.net:8481/diag/vmselect/vm01/select/0/prometheus/
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      load_balancing_policy: least_loaded
+      retry_status_codes:
+      - 500
+      - 502
+      - 503
+    - src_paths:
+      - /api/v1/write(/.*)?
+      url_prefix:
+      - https://vm01.example.net:8480/diag/vminsert/vm01/insert/0/prometheus/
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      load_balancing_policy: least_loaded
+      retry_status_codes:
+      - 500
+      - 502
+      - 503
+
+# ДОПОЛНИТЕЛЬНЫЙ ЧИТАТЕЛЬ БЕЗ ФИЛЬТРОВ (access.mode: all).
+# Все метрики tenant 0, пять API чтения. metadata, GUI, export и диагностика не разрешены.
+# В Grafana используйте метод GET; POST разрешён с параметрами в URL, form-тело игнорируется.
+# Селекторы extra_filters до URL-кодирования (ветки объединяются OR):
+# Фильтры отсутствуют.
+# Оба имени параметра extra_filters и extra_filters[] закреплены в URL backend.
+# Переданные клиентом значения не должны расширять политику. Content-Type блокирует form-параметры.
+  - username: reader-all
+    password: DEMO-reader-all-password
+    tls_ca_file: /etc/victoriametrics/ssl/root.cer
+    merge_query_args: []
+    url_map:
+    - src_paths:
+      - /api/v1/query
+      - /api/v1/query_range
+      - /api/v1/series
+      - /api/v1/labels
+      - /api/v1/label/[^/]+/values
+      url_prefix:
+      - https://vm01.example.net:8481/diag/vmselect/vm01/select/0/prometheus/
+      headers:
+      - 'Content-Type: application/octet-stream'
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      merge_query_args: []
+      load_balancing_policy: least_loaded
+      retry_status_codes:
+      - 500
+      - 502
+      - 503
+
+# ЧИТАТЕЛЬ С ИСКЛЮЧЕНИЕМ NODE EXPORTER.
+# Исключить (job="node-exporter" OR имя начинается с "node_").
+# Это соглашение по labels/именам, не криптографическое определение источника метрик.
+# При другой маркировке targets нужно изменить политику. Исключения имеют приоритет.
+# Селекторы extra_filters до URL-кодирования (ветки объединяются OR):
+# {job!="node-exporter",__name__!~"node_.*"}
+# Оба имени параметра extra_filters и extra_filters[] закреплены в URL backend.
+# Переданные клиентом значения не должны расширять политику. Content-Type блокирует form-параметры.
+  - username: reader-no-node
+    password: DEMO-reader-no-node-password
+    tls_ca_file: /etc/victoriametrics/ssl/root.cer
+    merge_query_args: []
+    url_map:
+    - src_paths:
+      - /api/v1/query
+      - /api/v1/query_range
+      - /api/v1/series
+      - /api/v1/labels
+      - /api/v1/label/[^/]+/values
+      url_prefix:
+      - https://vm01.example.net:8481/diag/vmselect/vm01/select/0/prometheus/?extra_filters=%7Bjob%21%3D%22node-exporter%22%2C__name__%21~%22node_.%2A%22%7D&extra_filters%5B%5D=%7Bjob%21%3D%22node-exporter%22%2C__name__%21~%22node_.%2A%22%7D
+      headers:
+      - 'Content-Type: application/octet-stream'
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      merge_query_args: []
+      load_balancing_policy: least_loaded
+      retry_status_codes:
+      - 500
+      - 502
+      - 503
+
+# ЧИТАТЕЛЬ С AND/OR И ПРИОРИТЕТОМ ИСКЛЮЧЕНИЙ.
+# Разрешить (job="payments" AND имя начинается с "payments_")
+#        OR (job="billing" AND имя начинается с "billing_").
+# Из результата исключить payments_secret_total и billing_secret_total независимо от include.
+# Эти две метрики попадают под include по префиксу, но exclude запрещает их в обеих ветках.
+# Селекторы extra_filters до URL-кодирования (ветки объединяются OR):
+# {job="payments",__name__=~"payments_.*",__name__!~"payments_secret_total|billing_secret_total"}
+# {job="billing",__name__=~"billing_.*",__name__!~"payments_secret_total|billing_secret_total"}
+# Оба имени параметра extra_filters и extra_filters[] закреплены в URL backend.
+# Переданные клиентом значения не должны расширять политику. Content-Type блокирует form-параметры.
+  - username: reader-apps
+    password: DEMO-reader-apps-password
+    tls_ca_file: /etc/victoriametrics/ssl/root.cer
+    merge_query_args: []
+    url_map:
+    - src_paths:
+      - /api/v1/query
+      - /api/v1/query_range
+      - /api/v1/series
+      - /api/v1/labels
+      - /api/v1/label/[^/]+/values
+      url_prefix:
+      - https://vm01.example.net:8481/diag/vmselect/vm01/select/0/prometheus/?extra_filters=%7Bjob%3D%22payments%22%2C__name__%3D~%22payments_.%2A%22%2C__name__%21~%22payments_secret_total%7Cbilling_secret_total%22%7D&extra_filters=%7Bjob%3D%22billing%22%2C__name__%3D~%22billing_.%2A%22%2C__name__%21~%22payments_secret_total%7Cbilling_secret_total%22%7D&extra_filters%5B%5D=%7Bjob%3D%22payments%22%2C__name__%3D~%22payments_.%2A%22%2C__name__%21~%22payments_secret_total%7Cbilling_secret_total%22%7D&extra_filters%5B%5D=%7Bjob%3D%22billing%22%2C__name__%3D~%22billing_.%2A%22%2C__name__%21~%22payments_secret_total%7Cbilling_secret_total%22%7D
+      headers:
+      - 'Content-Type: application/octet-stream'
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      merge_query_args: []
+      load_balancing_policy: least_loaded
+      retry_status_codes:
+      - 500
+      - 502
+      - 503
+
+# АДМИНИСТРАТОР С ПОЛНЫМИ ПРАВАМИ РОЛИ.
+# Пример: POST https://vm01.example.net:8427/admin/vmstorage/vm01/snapshot/create
+# Пример: POST https://vm01.example.net:8427/admin/vmselect/vm01/delete/0/prometheus/api/v1/admin/tsdb/delete_series?match%5B%5D=obsolete_metric
+# У каждой операции один backend; балансировки между узлами нет.
+# admin-vim имеет все десять прав на все узлы inventory (в примере один узел).
+# Это не аккаунт, ограниченный одним компонентом: пути ниже явно показывают полномочия.
+# Администратор может удалить ряды tenant 0 по всему кластеру через выбранный vmselect.
+# retry_status_codes: [] отключает повторы по HTTP-кодам; сетевые повторы upstream возможны.
+# Роль задаёт отдельные AuthKey-флаги backend и файлы ключей 0600; одного внутреннего Basic Auth недостаточно.
+# Клиент передаёт параметры только в URL: match[], snapshot, partition_prefix, seconds.
+# Content-Type принудительно изменяется, чтобы form-тело не подменило служебный authKey.
+# При ошибках проксирования upstream может писать backend URL с ключом в журнал: доступ к логам ограничивается.
+# В 1.130.0 нет поля access_log. Персональный журнал запросов потребует внешнего решения; счётчики запросов не заменяют аудит.
+  - username: admin-vim
+    password: DEMO-admin-vim-password
+    tls_ca_file: /etc/victoriametrics/ssl/root.cer
+    retry_status_codes: []
+    discover_backend_ips: false
+    merge_query_args: []
+    url_map:
+    - src_paths:
+      - /admin/vmstorage/vm01/snapshot/list
+      drop_src_path_prefix_parts: 3
+      url_prefix: https://vm01.example.net:8482/diag/vmstorage/vm01/?authKey=c71ca060f1ab3005e5a66af931683a96eda3920207569f57288d1fb826f7e9c4
+      retry_status_codes: []
+      discover_backend_ips: false
+      merge_query_args: []
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      - 'Content-Type: application/octet-stream'
+    - src_paths:
+      - /admin/vmstorage/vm01/snapshot/create
+      drop_src_path_prefix_parts: 3
+      url_prefix: https://vm01.example.net:8482/diag/vmstorage/vm01/?authKey=c71ca060f1ab3005e5a66af931683a96eda3920207569f57288d1fb826f7e9c4
+      retry_status_codes: []
+      discover_backend_ips: false
+      merge_query_args: []
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      - 'Content-Type: application/octet-stream'
+    - src_paths:
+      - /admin/vmstorage/vm01/snapshot/delete
+      drop_src_path_prefix_parts: 3
+      url_prefix: https://vm01.example.net:8482/diag/vmstorage/vm01/?authKey=c71ca060f1ab3005e5a66af931683a96eda3920207569f57288d1fb826f7e9c4
+      retry_status_codes: []
+      discover_backend_ips: false
+      merge_query_args: []
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      - 'Content-Type: application/octet-stream'
+    - src_paths:
+      - /admin/vmselect/vm01/delete/0/prometheus/api/v1/admin/tsdb/delete_series
+      drop_src_path_prefix_parts: 3
+      url_prefix: https://vm01.example.net:8481/diag/vmselect/vm01/?authKey=0cbff729e972e8279a9ba2f99982eea18fe49575c37974975b6ec9cdac8c9a33
+      retry_status_codes: []
+      discover_backend_ips: false
+      merge_query_args: []
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      - 'Content-Type: application/octet-stream'
+    - src_paths:
+      - /admin/vmselect/vm01/internal/resetRollupResultCache
+      drop_src_path_prefix_parts: 3
+      url_prefix: https://vm01.example.net:8481/diag/vmselect/vm01/?authKey=87422cc31fe470b52924a0f8ac44bfd16d73786f5371c776151d82c0f6d78b3e
+      retry_status_codes: []
+      discover_backend_ips: false
+      merge_query_args: []
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      - 'Content-Type: application/octet-stream'
+    - src_paths:
+      - /admin/vmstorage/vm01/internal/force_merge
+      drop_src_path_prefix_parts: 3
+      url_prefix: https://vm01.example.net:8482/diag/vmstorage/vm01/?authKey=53fa526f203d296e31d0a9db0b88cf1dfa04c305e66a408ff44a0021229ded51
+      retry_status_codes: []
+      discover_backend_ips: false
+      merge_query_args: []
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      - 'Content-Type: application/octet-stream'
+    - src_paths:
+      - /admin/vmstorage/vm01/internal/force_flush
+      drop_src_path_prefix_parts: 3
+      url_prefix: https://vm01.example.net:8482/diag/vmstorage/vm01/?authKey=f00dbc458d1b0727f6a017be11f89034f2a0609195d3e73f29e8ef5a8aa41786
+      retry_status_codes: []
+      discover_backend_ips: false
+      merge_query_args: []
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      - 'Content-Type: application/octet-stream'
+    - src_paths:
+      - /admin/vmagent/vm01/-/reload
+      drop_src_path_prefix_parts: 3
+      url_prefix: https://vm01.example.net:8429/diag/vmagent/vm01/?authKey=d25933334f168fd1a18efd4d24e1eadcc41fae66a29be316908a718b04c1d825
+      retry_status_codes: []
+      discover_backend_ips: false
+      merge_query_args: []
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      - 'Content-Type: application/octet-stream'
+    - src_paths:
+      - /admin/vmalert/vm01/-/reload
+      drop_src_path_prefix_parts: 3
+      url_prefix: https://vm01.example.net:8880/diag/vmalert/vm01/?authKey=d25933334f168fd1a18efd4d24e1eadcc41fae66a29be316908a718b04c1d825
+      retry_status_codes: []
+      discover_backend_ips: false
+      merge_query_args: []
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      - 'Content-Type: application/octet-stream'
+    - src_paths:
+      - /admin/vmstorage/vm01/debug/pprof/(|cmdline|profile|symbol|trace|allocs|block|goroutine|heap|mutex|threadcreate)
+      drop_src_path_prefix_parts: 3
+      url_prefix: https://vm01.example.net:8482/diag/vmstorage/vm01/?authKey=184b12db1eb6ea2f67872b74d349674a568460a36a704a426e73e079450b7fa3
+      retry_status_codes: []
+      discover_backend_ips: false
+      merge_query_args: []
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      - 'Content-Type: application/octet-stream'
+    - src_paths:
+      - /admin/vminsert/vm01/debug/pprof/(|cmdline|profile|symbol|trace|allocs|block|goroutine|heap|mutex|threadcreate)
+      drop_src_path_prefix_parts: 3
+      url_prefix: https://vm01.example.net:8480/diag/vminsert/vm01/?authKey=184b12db1eb6ea2f67872b74d349674a568460a36a704a426e73e079450b7fa3
+      retry_status_codes: []
+      discover_backend_ips: false
+      merge_query_args: []
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      - 'Content-Type: application/octet-stream'
+    - src_paths:
+      - /admin/vmselect/vm01/debug/pprof/(|cmdline|profile|symbol|trace|allocs|block|goroutine|heap|mutex|threadcreate)
+      drop_src_path_prefix_parts: 3
+      url_prefix: https://vm01.example.net:8481/diag/vmselect/vm01/?authKey=184b12db1eb6ea2f67872b74d349674a568460a36a704a426e73e079450b7fa3
+      retry_status_codes: []
+      discover_backend_ips: false
+      merge_query_args: []
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      - 'Content-Type: application/octet-stream'
+    - src_paths:
+      - /admin/vmagent/vm01/debug/pprof/(|cmdline|profile|symbol|trace|allocs|block|goroutine|heap|mutex|threadcreate)
+      drop_src_path_prefix_parts: 3
+      url_prefix: https://vm01.example.net:8429/diag/vmagent/vm01/?authKey=184b12db1eb6ea2f67872b74d349674a568460a36a704a426e73e079450b7fa3
+      retry_status_codes: []
+      discover_backend_ips: false
+      merge_query_args: []
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      - 'Content-Type: application/octet-stream'
+    - src_paths:
+      - /admin/vmalert/vm01/debug/pprof/(|cmdline|profile|symbol|trace|allocs|block|goroutine|heap|mutex|threadcreate)
+      drop_src_path_prefix_parts: 3
+      url_prefix: https://vm01.example.net:8880/diag/vmalert/vm01/?authKey=184b12db1eb6ea2f67872b74d349674a568460a36a704a426e73e079450b7fa3
+      retry_status_codes: []
+      discover_backend_ips: false
+      merge_query_args: []
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      - 'Content-Type: application/octet-stream'
+
+# АДМИНИСТРАТОР С ЧАСТИЧНЫМИ ПРАВАМИ: только список/создание снимков vmstorage узла vm01.
+# Пример: GET https://vm01.example.net:8427/admin/vmstorage/vm01/snapshot/list
+# Удаление снимков, force_merge/flush, другие компоненты и другие узлы не разрешены.
+# Ограничение задают permissions: [snapshots_read, snapshots_create] и nodes: [vm01].
+# В 1.130.0 нет поля access_log. Персональный журнал запросов потребует внешнего решения; счётчики запросов не заменяют аудит.
+  - username: backup-operator
+    password: DEMO-backup-operator-password
+    tls_ca_file: /etc/victoriametrics/ssl/root.cer
+    retry_status_codes: []
+    discover_backend_ips: false
+    merge_query_args: []
+    url_map:
+    - src_paths:
+      - /admin/vmstorage/vm01/snapshot/list
+      drop_src_path_prefix_parts: 3
+      url_prefix: https://vm01.example.net:8482/diag/vmstorage/vm01/?authKey=c71ca060f1ab3005e5a66af931683a96eda3920207569f57288d1fb826f7e9c4
+      retry_status_codes: []
+      discover_backend_ips: false
+      merge_query_args: []
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      - 'Content-Type: application/octet-stream'
+    - src_paths:
+      - /admin/vmstorage/vm01/snapshot/create
+      drop_src_path_prefix_parts: 3
+      url_prefix: https://vm01.example.net:8482/diag/vmstorage/vm01/?authKey=c71ca060f1ab3005e5a66af931683a96eda3920207569f57288d1fb826f7e9c4
+      retry_status_codes: []
+      discover_backend_ips: false
+      merge_query_args: []
+      headers:
+      - 'Authorization: Basic dmljdG9yaWFtZXRyaWNzLWludGVybmFsOkRFTU8tYmFja2VuZC1wYXNzd29yZA=='
+      - 'Content-Type: application/octet-stream'
+
+# КОНЕЦ АКТИВНОЙ КОНФИГУРАЦИИ. Дальше только пояснения/варианты для обсуждения.
+# JWT И OIDC В 1.130.0:
+# В этой версии нет секции jwt и нет встроенного OIDC Discovery для проверки JWT.
+# Нельзя добавить jwt/oidc в users: бинарник отклонит неизвестные поля.
+# Статический bearer_token не проверяет подпись JWT, issuer, audience или срок действия.
+# Он не является заменой JWT/OIDC; текущая роль и такой тип аккаунтов не генерирует.
+# Если ИБ требует JWT/OIDC при сохранении 1.130.0, нужен отдельный проверяющий прокси:
+# клиент -> HTTPS -> внешний прокси (проверка токена и прав) -> HTTPS -> Basic Auth vmauth.
+# Тогда персональную учётку и аудит ведёт прокси; нельзя разрешить обход этого прокси.
+# Это отдельное архитектурное решение, отсутствующее в данной роли.
+# Варианты нативных секций для обсуждения после перехода на 1.146.0 см. в парном файле.
+# Источник схемы поддерживаемых полей версии:
+# https://github.com/VictoriaMetrics/VictoriaMetrics/blob/v1.130.0/app/vmauth/auth_config.go
