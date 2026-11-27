@@ -149,6 +149,25 @@ users:
     load_balancing_policy: least_loaded
     retry_status_codes: [500, 502, 503]
 
+{% if victoriametrics_cluster_vmagent_thinning_enabled | bool %}
+  - username: {{ victoriametrics_cluster_vmauth_thinning_username | to_json }}
+    password: {{ victoriametrics_cluster_password_thinning | to_json }}
+{{ access_log(victoriametrics_cluster_vmauth_thinning_username) }}
+{% if victoriametrics_cluster_internal_http_tls_enabled | bool %}
+    tls_ca_file: {{ (victoriametrics_cluster_ssl_dir + '/' + (victoriametrics_cluster_cacertfile | basename)) | to_json }}
+{% endif %}
+    url_map:
+      - src_paths: ["/api/v1/write"]
+        url_prefix:
+{% for host in groups[victoriametrics_cluster_group] | sort(case_sensitive=true) %}
+          - "{{ victoriametrics_cluster_internal_http_scheme }}://{{ hostvars[host].victoriametrics_cluster_node_address | default(host if (victoriametrics_cluster_internal_http_tls_enabled | bool) else (hostvars[host].ansible_host | default(host))) }}:{{ hostvars[host].victoriametrics_cluster_vmagent_thinning_http_port | default(victoriametrics_cluster_vmagent_thinning_http_port) }}/"
+{% endfor %}
+        headers:
+          - {{ ('Authorization: ' + backend_authorization) | to_json }}
+        load_balancing_policy: first_available
+        retry_status_codes: [500, 502, 503]
+{% endif %}
+
   - username: {{ victoriametrics_cluster_vmauth_vmalert_username | to_json }}
 {% if victoriametrics_cluster_internal_http_tls_enabled | bool %}
     tls_ca_file: {{ (victoriametrics_cluster_ssl_dir + '/' + (victoriametrics_cluster_cacertfile | basename)) | to_json }}
@@ -192,6 +211,9 @@ users:
           - "/api/v1/series"
           - "/api/v1/labels"
           - "/api/v1/label/[^/]+/values"
+{% if user.allow_metadata | default(false) %}
+          - "/api/v1/metadata"
+{% endif %}
         url_prefix:
 {% for host in groups[victoriametrics_cluster_group] %}
           - "{{ victoriametrics_cluster_internal_http_scheme }}://{{ hostvars[host].victoriametrics_cluster_node_address | default(host if (victoriametrics_cluster_internal_http_tls_enabled | bool) else (hostvars[host].ansible_host | default(host))) }}:{{ victoriametrics_cluster_vmselect_http_port }}{% if victoriametrics_cluster_diagnostics_enabled %}{{ victoriametrics_cluster_diagnostics_path_prefix }}/vmselect/{{ host }}{% endif %}/select/{{ victoriametrics_cluster_account_id }}/prometheus/{{ user.query }}"

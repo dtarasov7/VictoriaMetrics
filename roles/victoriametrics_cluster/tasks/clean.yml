@@ -4,14 +4,14 @@
     name: "{{ item }}"
     state: stopped
     enabled: false
-  loop: "{{ victoriametrics_cluster_components }}"
+  loop: "{{ victoriametrics_cluster_components + ['vmagent-thinning'] }}"
   failed_when: false
 
 - name: clean.yml - Remove VictoriaMetrics systemd units
   ansible.builtin.file:
     path: "{{ victoriametrics_cluster_systemd_dir }}/{{ item }}.service"
     state: absent
-  loop: "{{ victoriametrics_cluster_components }}"
+  loop: "{{ victoriametrics_cluster_components + ['vmagent-thinning'] }}"
   notify: victoriametrics_cluster daemon reload
 
 - name: clean.yml - Remove managed configuration, data, and logs
@@ -27,7 +27,7 @@
 - name: clean.yml - Remove VictoriaMetrics package version locks
   ansible.builtin.command:
     argv:
-      - yum
+      - "{{ victoriametrics_cluster_versionlock_command }}"
       - versionlock
       - delete
       - "{{ item }}"

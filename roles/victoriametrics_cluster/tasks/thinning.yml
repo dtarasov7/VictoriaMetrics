@@ -1,0 +1,58 @@
+---
+- name: thinning.yml - Configure the dedicated remote-write vmagent
+  when: victoriametrics_cluster_vmagent_thinning_enabled | bool
+  vars:
+    item: vmagent-thinning
+  block:
+    - name: thinning.yml - Create the persistent queue directory
+      ansible.builtin.file:
+        path: "{{ victoriametrics_cluster_data_dir }}/vmagent-thinning"
+        state: directory
+        owner: "{{ victoriametrics_cluster_user }}"
+        group: "{{ victoriametrics_cluster_group_name }}"
+        mode: "0750"
+
+    - name: thinning.yml - Deploy the thinning environment
+      ansible.builtin.template:
+        src: component.env.j2
+        dest: "{{ victoriametrics_cluster_config_dir }}/vmagent-thinning.env"
+        owner: root
+        group: "{{ victoriametrics_cluster_group_name }}"
+        mode: "0640"
+      notify: victoriametrics_cluster restart vmagent-thinning
+
+    - name: thinning.yml - Deploy the thinning systemd unit
+      ansible.builtin.template:
+        src: component.service.j2
+        dest: "{{ victoriametrics_cluster_systemd_dir }}/vmagent-thinning.service"
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - victoriametrics_cluster daemon reload
+        - victoriametrics_cluster restart vmagent-thinning
+
+- name: thinning.yml - Deactivate a previously managed thinning service
+  when: not (victoriametrics_cluster_vmagent_thinning_enabled | bool)
+  block:
+    - name: thinning.yml - Inspect the thinning systemd unit
+      ansible.builtin.stat:
+        path: "{{ victoriametrics_cluster_systemd_dir }}/vmagent-thinning.service"
+      register: victoriametrics_cluster_thinning_unit
+
+    - name: thinning.yml - Stop and disable the thinning service
+      ansible.builtin.systemd:
+        name: vmagent-thinning
+        enabled: false
+        state: stopped
+      when: victoriametrics_cluster_thinning_unit.stat.exists
+
+    - name: thinning.yml - Remove unused thinning service configuration
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ victoriametrics_cluster_systemd_dir }}/vmagent-thinning.service"
+        - "{{ victoriametrics_cluster_config_dir }}/vmagent-thinning.env"
+        - "{{ victoriametrics_cluster_config_dir }}/vmagent-thinning.yml"
+      notify: victoriametrics_cluster daemon reload

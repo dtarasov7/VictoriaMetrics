@@ -1,0 +1,4 @@
+/certs/
+/vmauth-dry/
+/group_vars/victoriametrics_cluster/vault.yml
+/group_vars/victoriametrics_cluster/secrets.yml

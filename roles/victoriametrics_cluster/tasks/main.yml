@@ -17,6 +17,7 @@
 
 - name: main.yml - Import install tasks
   ansible.builtin.import_tasks: install.yml
+  any_errors_fatal: true
   when: not (victoriametrics_cluster_vmauth_dry | bool)
   tags:
     - install

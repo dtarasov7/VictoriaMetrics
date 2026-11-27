@@ -1,0 +1,10 @@
+---
+- name: Deploy the three-node VictoriaMetrics cluster
+  hosts: victoriametrics_cluster
+  become: true
+  strategy: linear
+  any_errors_fatal: true
+  gather_facts: "{{ not (victoriametrics_cluster_vmauth_dry | default(false) | bool) }}"
+  serial: "{{ vm_example_serial | default('100%') }}"
+  roles:
+    - victoriametrics_cluster

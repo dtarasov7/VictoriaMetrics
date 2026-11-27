@@ -23,6 +23,28 @@ def matches(user, path):
 
 
 class RouteTest(unittest.TestCase):
+    def test_thinning_is_opt_in_and_only_routes_remote_write(self):
+        original = render()
+        self.assertNotIn('prometheus-thinned', original)
+        users = render(
+            victoriametrics_cluster_vmagent_thinning_enabled=True,
+            groups={'victoriametrics_cluster': ['node-c', 'node-a', 'node-b']},
+            hostvars={'node-a': {}, 'node-b': {'victoriametrics_cluster_vmagent_thinning_http_port': 8431},
+                      'node-c': {}},
+            victoriametrics_cluster_internal_http_tls_enabled=True,
+        )
+        account = users['prometheus-thinned']
+        route, = account['url_map']
+        self.assertEqual(route['load_balancing_policy'], 'first_available')
+        self.assertEqual(route['url_prefix'], [
+            'https://node-a:8430/', 'https://node-b:8431/', 'https://node-c:8430/',
+        ])
+        self.assertTrue(matches(account, '/api/v1/write'))
+        for path in ['/api/v1/query', '/metrics', '/api/v1/import/prometheus', '/-/reload']:
+            self.assertFalse(matches(account, path), path)
+        self.assertNotIn('url_prefix', account)
+        self.assertTrue(all('/insert/' in url for url in users['prometheus']['url_prefix']))
+
     def test_readers_cannot_reach_gui_or_service_operations(self):
         users = render(victoriametrics_cluster_vmauth_gui_enabled=True)
         for path in ['/api/v1/query', '/api/v1/query_range', '/api/v1/series', '/api/v1/labels',

@@ -1,6 +1,12 @@
 # Changelog
 
+## 1.11.0 — 2026-11-26
 
+- Added the optional per-user `allow_metadata` flag for filtered vmauth readers.
+- With Ansible's linear strategy, an installation failure on any node aborts the deployment for the whole group.
+- Select the versionlock package and CLI from the package manager. Red OS 7 with DNF uses `python3-dnf-plugin-versionlock`.
+- Added an optional external Remote Write thinning route through dedicated vmagent instances on the cluster nodes. It supports last-sample selection and stream aggregation rules with optional metric name preservation.
+- Added a three-node Red OS 7 deployment example, `vmauth` profiles, a Grafana scrape job, and an external Prometheus installer with direct and thinned write modes.
 
 ## 1.10.0 — 2026-10-27
 

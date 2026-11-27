@@ -98,6 +98,27 @@ class PolicyTest(unittest.TestCase):
             with self.assertRaises(AnsibleFilterError):
                 policy.compile_users(users, ['grafana'])
 
+    def test_metadata_is_opt_in_and_keeps_series_filters(self):
+        defaults = yaml.safe_load((ROLE / 'defaults/main.yml').read_text())
+        user = dict(username='team', password='test-team-secret', access=examples()[3])
+        configs = []
+        for options in ({}, {'allow_metadata': False}, {'allow_metadata': True}):
+            compiled = policy.compile_users([dict(user, **options)], ['grafana'])
+            variables = dict(defaults, ansible_managed='test', inventory_hostname='node-a',
+                             groups={'victoriametrics_cluster': ['node-a']}, hostvars={'node-a': {}},
+                             victoriametrics_cluster_vmauth_compiled_users=compiled)
+            templar = Templar(loader=DataLoader(), variables=variables)
+            auth = yaml.safe_load(templar.template((ROLE / 'templates/vmauth.yml.j2').read_text()))
+            configs.append(next(u['url_map'] for u in auth['users'] if u['username'] == 'team'))
+        self.assertEqual(configs[0], configs[1])
+        self.assertEqual(len(configs[0]), 1)
+        self.assertIn('extra_filters=', configs[0][0]['url_prefix'][0])
+        self.assertNotIn('/api/v1/metadata', configs[0][0]['src_paths'])
+        expected_route = dict(configs[0][0], src_paths=configs[0][0]['src_paths'] + ['/api/v1/metadata'])
+        self.assertEqual(configs[2], [expected_route])
+        with self.assertRaisesRegex(AnsibleFilterError, 'allow_metadata'):
+            policy.compile_users([dict(user, allow_metadata='false')], ['grafana'])
+
     def test_report_detects_secret_only_and_user_removal(self):
         old = {'vmauth.yml': {'users': [dict(username='team', password='old-secret', headers=['Authorization: Basic abc'])]}}
         new = {'vmauth.yml': {'users': [dict(username='team', password='new-secret', headers=['Authorization: Basic def'])]}}

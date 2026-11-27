@@ -43,11 +43,48 @@
     victoriametrics_cluster_vmauth_compiled_users: "{{ victoriametrics_cluster_vmauth_policy_validation.users }}"
   no_log: true
 
+- name: vmauth.yml - Validate the optional Prometheus thinning route
+  ansible.builtin.assert:
+    that:
+      - victoriametrics_cluster_vmauth_thinning_username is match('^[A-Za-z0-9_.-]+$')
+      - victoriametrics_cluster_vmauth_thinning_username not in (built_in_users + (custom_users | map(attribute='username') | list))
+      - victoriametrics_cluster_password_thinning is string
+      - victoriametrics_cluster_password_thinning | length >= 12
+      - victoriametrics_cluster_password_thinning not in (built_in_passwords + (custom_users | map(attribute='password') | list))
+      - victoriametrics_cluster_vmagent_thinning_http_port | string is match('^[0-9]+$')
+      - victoriametrics_cluster_vmagent_thinning_http_port | int > 0
+      - victoriametrics_cluster_vmagent_thinning_http_port | int <= 65535
+      - victoriametrics_cluster_vmagent_thinning_http_port | int not in (occupied_ports | map('int') | list)
+      - victoriametrics_cluster_vmagent_thinning_rules is sequence
+      - victoriametrics_cluster_vmagent_thinning_rules is not string
+      - victoriametrics_cluster_vmagent_thinning_rules is not mapping
+      - victoriametrics_cluster_vmagent_thinning_rules | length > 0 or victoriametrics_cluster_vmagent_thinning_interval is match('^[1-9][0-9]*(s|m|h)$')
+    fail_msg: "Configure a unique thinning account, a separate password, a free port and an interval or rules."
+  vars:
+    built_in_users: >-
+      {{ [victoriametrics_cluster_vmauth_grafana_username, victoriametrics_cluster_vmauth_prometheus_username,
+          victoriametrics_cluster_vmauth_gui_username, victoriametrics_cluster_vmauth_diagnostics_username,
+          victoriametrics_cluster_vmauth_vmalert_username, victoriametrics_cluster_backend_username] }}
+    built_in_passwords: >-
+      {{ [victoriametrics_cluster_password_grafana, victoriametrics_cluster_password_prometheus,
+          victoriametrics_cluster_password_gui, victoriametrics_cluster_password_diagnostics,
+          victoriametrics_cluster_password_vmalert, victoriametrics_cluster_password_backend,
+          victoriametrics_cluster_password_admin_api] }}
+    custom_users: "{{ victoriametrics_cluster_vmauth_compiled_users + victoriametrics_cluster_vmauth_compiled_admin_users }}"
+    occupied_ports: >-
+      {{ [victoriametrics_cluster_vmagent_http_port, victoriametrics_cluster_vmstorage_http_port,
+          victoriametrics_cluster_vmstorage_vminsert_port, victoriametrics_cluster_vmstorage_vmselect_port,
+          victoriametrics_cluster_vminsert_http_port, victoriametrics_cluster_vmselect_http_port,
+          victoriametrics_cluster_vmauth_http_port, victoriametrics_cluster_vmauth_internal_http_port,
+          victoriametrics_cluster_vmalert_http_port] }}
+  when: victoriametrics_cluster_vmagent_thinning_enabled | bool
+  no_log: true
+
 - name: vmauth.yml - Require existing enabled users for access logging
   ansible.builtin.assert:
     that:
       - item is string
-      - item in ([victoriametrics_cluster_vmauth_grafana_username, victoriametrics_cluster_vmauth_prometheus_username, victoriametrics_cluster_vmauth_vmalert_username] + ([victoriametrics_cluster_vmauth_diagnostics_username] if (victoriametrics_cluster_diagnostics_enabled | bool) else []) + ([victoriametrics_cluster_vmauth_gui_username] if (victoriametrics_cluster_vmauth_gui_enabled | bool) else []) + (victoriametrics_cluster_vmauth_compiled_users | map(attribute='username') | list) + (victoriametrics_cluster_vmauth_compiled_admin_users | map(attribute='username') | list))
+      - item in ([victoriametrics_cluster_vmauth_grafana_username, victoriametrics_cluster_vmauth_prometheus_username, victoriametrics_cluster_vmauth_vmalert_username] + ([victoriametrics_cluster_vmauth_diagnostics_username] if (victoriametrics_cluster_diagnostics_enabled | bool) else []) + ([victoriametrics_cluster_vmauth_gui_username] if (victoriametrics_cluster_vmauth_gui_enabled | bool) else []) + ([victoriametrics_cluster_vmauth_thinning_username] if (victoriametrics_cluster_vmagent_thinning_enabled | bool) else []) + (victoriametrics_cluster_vmauth_compiled_users | map(attribute='username') | list) + (victoriametrics_cluster_vmauth_compiled_admin_users | map(attribute='username') | list))
     fail_msg: "Access log username must refer to an existing enabled vmauth account."
   loop: "{{ victoriametrics_cluster_vmauth_access_log_users }}"
 
@@ -170,10 +207,25 @@
         apply:
           tags: [vmauth, config]
       vars:
-        victoriametrics_cluster_ssl_restart_components: [vmauth]
+        victoriametrics_cluster_ssl_restart_components: >-
+          {{ ['vmauth', 'vmagent-thinning'] if 'config' in ansible_run_tags else ['vmauth'] }}
       when:
         - victoriametrics_cluster_tls_required | bool
         - "'vmauth' in ansible_run_tags or 'config' in ansible_run_tags"
+
+    - name: vmauth.yml - Validate and deploy stream aggregation rules
+      ansible.builtin.copy:
+        content: "{{ victoriametrics_cluster_vmagent_thinning_rules | to_nice_yaml }}"
+        dest: "{{ victoriametrics_cluster_config_dir }}/vmagent-thinning.yml"
+        owner: "{{ victoriametrics_cluster_user }}"
+        group: "{{ victoriametrics_cluster_group_name }}"
+        mode: "0640"
+        validate: "{{ victoriametrics_cluster_vmagent_binary }} -dryRun -remoteWrite.url=http://127.0.0.1 -remoteWrite.streamAggr.config=%s"
+      when:
+        - victoriametrics_cluster_vmagent_thinning_enabled | bool
+        - victoriametrics_cluster_vmagent_thinning_rules | length > 0
+        - "'vmauth' not in ansible_run_tags or 'config' in ansible_run_tags"
+      notify: victoriametrics_cluster restart vmagent-thinning
 
     - name: vmauth.yml - Validate candidate and atomically deploy authorization config
       ansible.builtin.copy:

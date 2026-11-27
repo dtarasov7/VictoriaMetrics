@@ -21,7 +21,10 @@ victoriametrics_cluster_packages:
   - "victoria-metrics-cluster-utils"
 victoriametrics_cluster_version: "1.130.0"
 victoriametrics_cluster_versionlock_enabled: true
-victoriametrics_cluster_versionlock_package: "yum-plugin-versionlock"
+victoriametrics_cluster_versionlock_command: >-
+  {{ 'dnf' if (ansible_facts.pkg_mgr | default('yum')) == 'dnf' else 'yum' }}
+victoriametrics_cluster_versionlock_package: >-
+  {{ 'python3-dnf-plugin-versionlock' if victoriametrics_cluster_versionlock_command == 'dnf' else 'yum-plugin-versionlock' }}
 victoriametrics_cluster_prerequisite_packages:
   - "ca-certificates"
   - "xz"
@@ -69,6 +72,7 @@ victoriametrics_cluster_vmselect_http_port: 8481
 victoriametrics_cluster_vmauth_http_port: 8427
 victoriametrics_cluster_vmauth_internal_http_port: 8426
 victoriametrics_cluster_vmagent_http_port: 8429
+victoriametrics_cluster_vmagent_thinning_http_port: 8430
 victoriametrics_cluster_vmalert_http_port: 8880
 
 # Component settings
@@ -90,6 +94,16 @@ victoriametrics_cluster_vmagent_file_sd_check_interval: "30s"
 victoriametrics_cluster_vmagent_remote_write_url: >-
   {{ 'https://' + inventory_hostname if (victoriametrics_cluster_vmauth_tls_enabled | bool) else 'http://127.0.0.1' }}:{{ victoriametrics_cluster_vmauth_http_port }}/api/v1/write
 victoriametrics_cluster_vmagent_remote_write_tls_server_name: "{{ inventory_hostname }}"
+
+# Optional write-only route for external Prometheus.
+victoriametrics_cluster_vmagent_thinning_enabled: false
+victoriametrics_cluster_vmagent_thinning_interval: "30s"
+# A non-empty rule list replaces the global thinning interval.
+victoriametrics_cluster_vmagent_thinning_rules: []
+victoriametrics_cluster_vmauth_thinning_username: "prometheus-thinned"
+victoriametrics_cluster_password_thinning: "CHANGE_ME"
+# victoriametrics_cluster_password_thinning: "{{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_password + ':prometheus-thinned') }}"
+
 victoriametrics_cluster_vmauth_scrape_tls_server_name: "{{ inventory_hostname }}"
 
 # Inventory-driven vmagent scrape configuration and vmalert rules.

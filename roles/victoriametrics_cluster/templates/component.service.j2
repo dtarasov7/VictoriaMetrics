@@ -5,7 +5,7 @@ Wants=network-online.target
 After=network-online.target
 {% if item in ['vminsert', 'vmselect'] %}
 After=vmstorage.service
-{% elif item in ['vmauth', 'vmagent'] %}
+{% elif item in ['vmauth', 'vmagent', 'vmagent-thinning'] %}
 After=vminsert.service vmselect.service
 {% elif item == 'vmalert' %}
 After=vmauth.service
@@ -16,7 +16,7 @@ Type=simple
 User={{ victoriametrics_cluster_user }}
 Group={{ victoriametrics_cluster_group_name }}
 EnvironmentFile={{ victoriametrics_cluster_config_dir }}/{{ item }}.env
-ExecStart={{ lookup('vars', 'victoriametrics_cluster_' + item + '_binary') }} $VICTORIAMETRICS_ARGS
+ExecStart={{ lookup('vars', 'victoriametrics_cluster_' + ('vmagent' if item == 'vmagent-thinning' else item) + '_binary') }} $VICTORIAMETRICS_ARGS
 Restart=on-failure
 RestartSec=5s
 TimeoutStopSec=30s

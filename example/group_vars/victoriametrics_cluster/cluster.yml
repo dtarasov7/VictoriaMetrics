@@ -1,0 +1,77 @@
+---
+victoriametrics_cluster_mode: ha
+victoriametrics_cluster_name: redos7-cluster
+victoriametrics_cluster_version: "1.130.0"
+victoriametrics_cluster_vmauth_tls_enabled: false
+victoriametrics_cluster_internal_http_tls_enabled: false
+victoriametrics_cluster_local_certs_path: "{{ playbook_dir }}/certs/"
+
+victoriametrics_cluster_password_backend: "{{ vm_example_backend_password }}"
+victoriametrics_cluster_password_grafana: "{{ vm_example_grafana_password }}"
+victoriametrics_cluster_password_gui: "{{ vm_example_gui_password }}"
+victoriametrics_cluster_password_prometheus: "{{ vm_example_prometheus_password }}"
+victoriametrics_cluster_password_thinning: "{{ vm_example_prometheus_thinned_password }}"
+victoriametrics_cluster_password_vmalert: "{{ vm_example_vmalert_password }}"
+victoriametrics_cluster_password_diagnostics: "{{ vm_example_diagnostics_password }}"
+victoriametrics_cluster_password_admin_api: "{{ vm_example_admin_api_seed }}"
+
+victoriametrics_cluster_vmauth_gui_enabled: true
+victoriametrics_cluster_diagnostics_enabled: true
+victoriametrics_cluster_vmagent_thinning_enabled: true
+victoriametrics_cluster_vmagent_thinning_interval: "30s"
+
+victoriametrics_scrape_configs:
+  - job_name: grafana-redos1
+    scheme: http
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["redos1:3000"]
+  - job_name: file-sd
+    file_sd_configs:
+      - files:
+          - "{{ victoriametrics_cluster_vmagent_file_sd_dir }}/*.yml"
+          - "{{ victoriametrics_cluster_vmagent_file_sd_dir }}/*.yaml"
+          - "{{ victoriametrics_cluster_vmagent_file_sd_dir }}/*.json"
+
+victoriametrics_cluster_vmauth_read_users:
+  - username: grafana-metrics-reader
+    password: "{{ vm_example_grafana_metrics_reader_password }}"
+    # Metadata describes metric families across the tenant, regardless of the job filter.
+    allow_metadata: true
+    access:
+      mode: include
+      include:
+        match: any
+        rules:
+          - match: all
+            jobs: [grafana-redos1]
+  - username: prometheus-reader
+    password: "{{ vm_example_prometheus_reader_password }}"
+    allow_metadata: false
+    access:
+      mode: include
+      include:
+        match: any
+        rules:
+          - match: all
+            jobs: [prometheus-self]
+            metrics: [up, scrape_duration_seconds]
+            metric_prefixes: [prometheus_, process_, go_]
+  - username: platform-reader
+    password: "{{ vm_example_platform_reader_password }}"
+    access:
+      mode: exclude
+      exclude:
+        match: any
+        rules:
+          - match: all
+            jobs: [prometheus-self]
+
+victoriametrics_cluster_vmauth_admin_users:
+  - username: snapshots-reader
+    password: "{{ vm_example_snapshots_reader_password }}"
+    permissions: [snapshots_read]
+  - username: redos7-reloader
+    password: "{{ vm_example_redos7_reloader_password }}"
+    permissions: [reload_vmagent, reload_vmalert]
+    nodes: [redos7]

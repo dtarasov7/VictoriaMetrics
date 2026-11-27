@@ -27,5 +27,10 @@
   loop: "{{ victoriametrics_cluster_certificates }}"
   loop_control:
     label: "{{ item.name }}"
-  notify: "{{ (victoriametrics_cluster_ssl_restart_components | default(victoriametrics_cluster_components if (victoriametrics_cluster_internal_http_tls_enabled | bool) else ['vmauth', 'vmagent', 'vmalert'])) | map('regex_replace', '^', 'victoriametrics_cluster restart ') | list }}"
+  notify: "{{ (victoriametrics_cluster_ssl_restart_components | default(ssl_components)) | map('regex_replace', '^', 'victoriametrics_cluster restart ') | list }}"
+  vars:
+    ssl_components: >-
+      {{ (victoriametrics_cluster_components if (victoriametrics_cluster_internal_http_tls_enabled | bool)
+          else ['vmauth', 'vmagent', 'vmalert']) +
+         (['vmagent-thinning'] if (victoriametrics_cluster_vmagent_thinning_enabled | bool) else []) }}
   no_log: "{{ victoriametrics_cluster_no_log }}"

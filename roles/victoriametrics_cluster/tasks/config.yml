@@ -28,6 +28,7 @@
     - victoriametrics_cluster restart vminsert
     - victoriametrics_cluster restart vmselect
     - victoriametrics_cluster restart vmagent
+    - victoriametrics_cluster restart vmagent-thinning
     - victoriametrics_cluster restart vmalert
     - victoriametrics_cluster restart vmauth
   no_log: "{{ victoriametrics_cluster_no_log }}"
@@ -39,7 +40,9 @@
     owner: "{{ victoriametrics_cluster_user }}"
     group: "{{ victoriametrics_cluster_group_name }}"
     mode: "0600"
-  notify: victoriametrics_cluster restart vmagent
+  notify:
+    - victoriametrics_cluster restart vmagent
+    - victoriametrics_cluster restart vmagent-thinning
   no_log: "{{ victoriametrics_cluster_no_log }}"
 
 - name: config.yml - Deploy the vmalert vmauth password file
@@ -113,6 +116,9 @@
     group: "root"
     mode: "0644"
 
+- name: config.yml - Configure the optional thinning service
+  ansible.builtin.import_tasks: thinning.yml
+
 - name: config.yml - Apply configuration handlers before service checks
   ansible.builtin.meta: flush_handlers
 
@@ -121,7 +127,7 @@
     name: "{{ item }}"
     enabled: true
     state: started
-  loop: "{{ victoriametrics_cluster_components }}"
+  loop: "{{ victoriametrics_cluster_components + (['vmagent-thinning'] if (victoriametrics_cluster_vmagent_thinning_enabled | bool) else []) }}"
 
 - name: config.yml - Wait for local component health endpoints
   ansible.builtin.uri:
@@ -134,13 +140,17 @@
     force_basic_auth: "{{ item.protected }}"
     validate_certs: false
     status_code: 200
-  loop:
-    - {name: "vmstorage", port: "{{ victoriametrics_cluster_vmstorage_http_port }}", path: "{{ (victoriametrics_cluster_diagnostics_path_prefix + '/vmstorage/' + inventory_hostname) if victoriametrics_cluster_diagnostics_enabled else '' }}", protected: true}
-    - {name: "vminsert", port: "{{ victoriametrics_cluster_vminsert_http_port }}", path: "{{ (victoriametrics_cluster_diagnostics_path_prefix + '/vminsert/' + inventory_hostname) if victoriametrics_cluster_diagnostics_enabled else '' }}", protected: true}
-    - {name: "vmselect", port: "{{ victoriametrics_cluster_vmselect_http_port }}", path: "{{ (victoriametrics_cluster_diagnostics_path_prefix + '/vmselect/' + inventory_hostname) if victoriametrics_cluster_diagnostics_enabled else '' }}", protected: true}
-    - {name: "vmauth", port: "{{ victoriametrics_cluster_vmauth_internal_http_port }}", path: "", protected: false}
-    - {name: "vmagent", port: "{{ victoriametrics_cluster_vmagent_http_port }}", path: "{{ (victoriametrics_cluster_diagnostics_path_prefix + '/vmagent/' + inventory_hostname) if victoriametrics_cluster_diagnostics_enabled else '/vmagent' }}", protected: true}
-    - {name: "vmalert", port: "{{ victoriametrics_cluster_vmalert_http_port }}", path: "{{ (victoriametrics_cluster_diagnostics_path_prefix + '/vmalert/' + inventory_hostname) if victoriametrics_cluster_diagnostics_enabled else '/vmalert' }}", protected: true}
+  loop: "{{ health_endpoints + (thinning_endpoint if (victoriametrics_cluster_vmagent_thinning_enabled | bool) else []) }}"
+  vars:
+    thinning_endpoint:
+      - {name: "vmagent-thinning", port: "{{ victoriametrics_cluster_vmagent_thinning_http_port }}", path: "", protected: true}
+    health_endpoints:
+      - {name: "vmstorage", port: "{{ victoriametrics_cluster_vmstorage_http_port }}", path: "{{ (victoriametrics_cluster_diagnostics_path_prefix + '/vmstorage/' + inventory_hostname) if victoriametrics_cluster_diagnostics_enabled else '' }}", protected: true}
+      - {name: "vminsert", port: "{{ victoriametrics_cluster_vminsert_http_port }}", path: "{{ (victoriametrics_cluster_diagnostics_path_prefix + '/vminsert/' + inventory_hostname) if victoriametrics_cluster_diagnostics_enabled else '' }}", protected: true}
+      - {name: "vmselect", port: "{{ victoriametrics_cluster_vmselect_http_port }}", path: "{{ (victoriametrics_cluster_diagnostics_path_prefix + '/vmselect/' + inventory_hostname) if victoriametrics_cluster_diagnostics_enabled else '' }}", protected: true}
+      - {name: "vmauth", port: "{{ victoriametrics_cluster_vmauth_internal_http_port }}", path: "", protected: false}
+      - {name: "vmagent", port: "{{ victoriametrics_cluster_vmagent_http_port }}", path: "{{ (victoriametrics_cluster_diagnostics_path_prefix + '/vmagent/' + inventory_hostname) if victoriametrics_cluster_diagnostics_enabled else '/vmagent' }}", protected: true}
+      - {name: "vmalert", port: "{{ victoriametrics_cluster_vmalert_http_port }}", path: "{{ (victoriametrics_cluster_diagnostics_path_prefix + '/vmalert/' + inventory_hostname) if victoriametrics_cluster_diagnostics_enabled else '/vmalert' }}", protected: true}
   loop_control:
     label: "{{ item.name }}"
   register: victoriametrics_cluster_health

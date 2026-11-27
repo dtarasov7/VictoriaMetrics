@@ -1,0 +1,18 @@
+[Unit]
+Description=Prometheus self-scrape and remote write to VictoriaMetrics
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=prometheus-self
+Group=prometheus-self
+ExecStart=/opt/prometheus-self/bin/prometheus --config.file=/etc/prometheus-self/prometheus.yml --storage.tsdb.path=/var/lib/prometheus-self --web.listen-address=127.0.0.1:9090
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,31 @@
+---
+- name: verify-thinning-write.yml - Send four raw samples to the thinning route
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - /tmp/victoriametrics-send-remote-write.py
+      - http://127.0.0.1:8427/api/v1/write
+      - prometheus-thinned
+      - "{{ thinning_metric }}"
+    stdin: molecule-prometheus-thinned
+  changed_when: false
+  no_log: true
+
+- name: verify-thinning-write.yml - Read the maximum under the original metric name
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:8427/api/v1/query?nocache=1&query={{ ('last_over_time(' + thinning_metric + '[5m])') | urlencode }}"
+    user: grafana
+    password: "{{ victoriametrics_cluster_password_grafana }}"
+    force_basic_auth: true
+    return_content: true
+  register: thinning_query
+  until: thinning_query.json.data.result | default([]) | length > 0
+  retries: 20
+  delay: 3
+  no_log: true
+
+- name: verify-thinning-write.yml - Assert that the peak survived
+  ansible.builtin.assert:
+    that:
+      - thinning_query.json.data.result | length == 1
+      - thinning_query.json.data.result[0].value[1] == '95'

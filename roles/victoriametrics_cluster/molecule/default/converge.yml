@@ -13,6 +13,13 @@
     victoriametrics_cluster_vmauth_access_log_users: "{{ ['diagnostics', 'gui'] if victoriametrics_cluster_version == '1.146.0' else [] }}"
     victoriametrics_cluster_password_grafana: "molecule-grafana-read"
     victoriametrics_cluster_password_prometheus: "molecule-prometheus-write"
+    victoriametrics_cluster_vmagent_thinning_enabled: true
+    victoriametrics_cluster_password_thinning: "molecule-prometheus-thinned"
+    victoriametrics_cluster_vmagent_thinning_rules:
+      - match: '{__name__=~"molecule_thinning_(primary|failover)"}'
+        interval: 30s
+        outputs: [max]
+        keep_metric_names: true
     victoriametrics_cluster_password_vmalert: "molecule-vmalert-access"
     victoriametrics_cluster_password_diagnostics: "molecule-diagnostics-access"
     victoriametrics_cluster_password_admin_vim: "molecule-admin-vim-password"

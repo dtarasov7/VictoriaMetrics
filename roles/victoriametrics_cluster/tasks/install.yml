@@ -3,7 +3,9 @@
   ansible.builtin.package:
     name: "{{ victoriametrics_cluster_versionlock_package }}"
     state: present
-  when: victoriametrics_cluster_manage_package | bool
+  when:
+    - victoriametrics_cluster_manage_package | bool
+    - victoriametrics_cluster_versionlock_enabled | bool
 
 - name: install.yml - Install prerequisite packages
   ansible.builtin.package:
@@ -13,7 +15,7 @@
 
 - name: install.yml - Read existing package version locks
   ansible.builtin.command:
-    argv: [yum, versionlock, list]
+    argv: ["{{ victoriametrics_cluster_versionlock_command }}", versionlock, list]
   register: victoriametrics_cluster_versionlock_list
   changed_when: false
   check_mode: false
@@ -23,7 +25,7 @@
 
 - name: install.yml - Remove locks for a different requested version
   ansible.builtin.command:
-    argv: [yum, versionlock, delete, "{{ item }}"]
+    argv: ["{{ victoriametrics_cluster_versionlock_command }}", versionlock, delete, "{{ item }}"]
   loop: "{{ victoriametrics_cluster_packages }}"
   when:
     - victoriametrics_cluster_manage_package | bool
@@ -45,6 +47,7 @@
     - victoriametrics_cluster restart vmselect
     - victoriametrics_cluster restart vmauth
     - victoriametrics_cluster restart vmagent
+    - victoriametrics_cluster restart vmagent-thinning
     - victoriametrics_cluster restart vmalert
 
 - name: install.yml - Verify installed component versions
@@ -53,7 +56,7 @@
 
 - name: install.yml - Refresh package version locks after installation
   ansible.builtin.command:
-    argv: [yum, versionlock, list]
+    argv: ["{{ victoriametrics_cluster_versionlock_command }}", versionlock, list]
   register: victoriametrics_cluster_versionlock_installed
   changed_when: false
   check_mode: false
@@ -63,7 +66,7 @@
 
 - name: install.yml - Lock the installed VictoriaMetrics package versions
   ansible.builtin.command:
-    argv: [yum, versionlock, add, "{{ item }}"]
+    argv: ["{{ victoriametrics_cluster_versionlock_command }}", versionlock, add, "{{ item }}"]
   loop: "{{ victoriametrics_cluster_packages }}"
   when:
     - victoriametrics_cluster_manage_package | bool

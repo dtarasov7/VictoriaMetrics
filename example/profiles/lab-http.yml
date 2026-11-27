@@ -1,0 +1,3 @@
+---
+victoriametrics_cluster_vmauth_tls_enabled: false
+victoriametrics_cluster_internal_http_tls_enabled: false

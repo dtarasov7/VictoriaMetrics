@@ -1,0 +1,36 @@
+---
+- name: verify-thinning.yml - Install the remote write fixture
+  ansible.builtin.copy:
+    src: send_remote_write.py
+    dest: /tmp/victoriametrics-send-remote-write.py
+    mode: "0644"
+
+- name: verify-thinning.yml - Exercise primary and secondary paths
+  block:
+    - name: verify-thinning.yml - Write and read via the primary agent
+      ansible.builtin.include_tasks: verify-thinning-write.yml
+      vars:
+        thinning_metric: molecule_thinning_primary
+
+    - name: verify-thinning.yml - Stop the first agent in the vmauth pool
+      ansible.builtin.systemd:
+        name: vmagent-thinning
+        state: stopped
+      delegate_to: vm-node-1
+
+    - name: verify-thinning.yml - Write and read after failure of the primary agent
+      ansible.builtin.include_tasks: verify-thinning-write.yml
+      vars:
+        thinning_metric: molecule_thinning_failover
+
+  always:
+    - name: verify-thinning.yml - Restore the primary agent
+      ansible.builtin.systemd:
+        name: vmagent-thinning
+        state: started
+      delegate_to: vm-node-1
+
+    - name: verify-thinning.yml - Remove the remote write fixture
+      ansible.builtin.file:
+        path: /tmp/victoriametrics-send-remote-write.py
+        state: absent

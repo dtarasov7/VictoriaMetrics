@@ -123,7 +123,8 @@ def compile_users(users, reserved, max_branches=64):
     result = []
     for i, user in enumerate(users):
         path = "vmauth_read_users[{}]".format(i)
-        _keys(user, ["username", "password", "access"], ["username", "password", "access"], path)
+        _keys(user, ["username", "password", "access", "allow_metadata"],
+              ["username", "password", "access"], path)
         name = user["username"]
         _require(isinstance(name, str) and bool(name) and ":" not in name and
                  not any(ord(c) < 32 or ord(c) == 127 for c in name), path + ".username", "invalid Basic Auth username")
@@ -133,11 +134,14 @@ def compile_users(users, reserved, max_branches=64):
         _require(isinstance(password, str) and len(password) >= 12 and
                  not any(ord(c) < 32 or ord(c) == 127 for c in password),
                  path + ".password", "expected a password of at least 12 characters without control characters")
+        allow_metadata = user.get("allow_metadata", False)
+        _require(isinstance(allow_metadata, bool), path + ".allow_metadata",
+                 "expected a boolean true or false")
         selectors = compile_access(user["access"], max_branches)
         args = []
         for alias in ("extra_filters", "extra_filters[]"):
             args.extend((alias, s) for s in selectors)
-        result.append(dict(username=name, password=password, selectors=selectors,
+        result.append(dict(username=name, password=password, allow_metadata=allow_metadata, selectors=selectors,
                            query=("?" + urlencode(args)) if selectors else ""))
     return result
 

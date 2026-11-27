@@ -9,6 +9,27 @@ from test_vmauth_policy import ROLE
 
 
 class VersionTest(unittest.TestCase):
+    def test_versionlock_package_matches_manager_used_by_all_commands(self):
+        defaults = yaml.safe_load((ROLE / 'defaults/main.yml').read_text())
+        tasks = []
+        for name in ('install.yml', 'clean.yml'):
+            tasks.extend(yaml.safe_load((ROLE / 'tasks' / name).read_text()))
+        commands = [
+            task['ansible.builtin.command']['argv']
+            for task in tasks
+            if 'ansible.builtin.command' in task
+            and task['ansible.builtin.command']['argv'][1] == 'versionlock'
+        ]
+        self.assertEqual(len(commands), 5)
+        for manager, package in [
+            ('dnf', 'python3-dnf-plugin-versionlock'),
+            ('yum', 'yum-plugin-versionlock'),
+        ]:
+            templar = Templar(loader=DataLoader(), variables=dict(defaults, ansible_facts={'pkg_mgr': manager}))
+            self.assertEqual(templar.template('{{ victoriametrics_cluster_versionlock_package }}'), package)
+            for argv in commands:
+                self.assertEqual(templar.template(argv[0]), manager)
+
     def test_versionlock_epochs_and_similar_package_names(self):
         tasks = yaml.safe_load((ROLE / 'tasks/install.yml').read_text())
         remove = next(t for t in tasks if 'Remove locks' in t['name'])['when'][-1]

@@ -1,5 +1,7 @@
 # Ansible-роль `victoriametrics_cluster`
 
+Версия роли **1.11.0**. [История изменений](CHANGELOG.md)
+
 Роль разворачивает кластер VictoriaMetrics на RedOS 7-совместимых хостах. На каждом узле запускаются `vmagent`, `vmstorage`, `vmselect`, `vminsert`, `vmauth` и `vmalert`. По умолчанию используются три узла и `replicationFactor=2`, поэтому кластер продолжает записывать и полностью читать данные при отказе одного `vmstorage`. Для тестовых и небольших установок роль также поддерживает кластер на одном узле без отказоустойчивости.
 
 `vmauth` на каждом узле балансирует запросы по всем backend-узлам inventory-группы и разделяет права:
@@ -15,6 +17,37 @@
 Служебный `/health` у компонентов остаётся без авторизации согласно поведению VictoriaMetrics; он возвращает только состояние готовности и не предоставляет GUI, метрики или конфигурацию.
 
 Для единой отказоустойчивой внешней точки входа в трёхузловой кластер нужен внешний L4/L7-балансировщик или DNS над портом `8427` всех узлов. Внутренние порты `8400`, `8401`, `8480`–`8482` не следует публиковать за пределами доверенной сети.
+
+## Прореживание внешнего Remote Write
+
+Функция по умолчанию выключена. Включите её в общих `group_vars` кластера и выполните полный запуск роли. Роль запускает `vmagent-thinning.service` на каждом узле из того же бинарника, что и штатный `vmagent`. У нового процесса отдельный порт, конфигурация и дисковая очередь `<data_dir>/vmagent-thinning`. Он отправляет результат через локальный `vmauth` с учётной записью обычной записи и теми же настройками TLS, что и штатный агент.
+
+| Переменная (`victoriametrics_cluster_` + имя) | По умолчанию | Назначение |
+| --- | --- | --- |
+| `vmagent_thinning_enabled` | `false` | Сервис и маршрут прореживания |
+| `vmagent_thinning_http_port` | `8430` | Внутренний HTTP(S)-порт выделенного агента |
+| `vmagent_thinning_interval` | `30s` | Окно отбора последней точки каждой серии, например `30s` или `1m` |
+| `vmagent_thinning_rules` | `[]` | Список правил потоковой агрегации vmagent. Непустой список заменяет отбор последней точки |
+| `vmauth_thinning_username` | `prometheus-thinned` | Учётная запись для прореживания |
+| `password_thinning` | `CHANGE_ME` | Отдельный пароль от 12 символов из inventory, Ansible Vault или HashiCorp Vault |
+
+Внешний Prometheus сохраняет локальный `scrape_interval: 15s`. В его `remote_write` используйте существующий URL `vmauth` с путём `/api/v1/write` и учётную запись `prometheus-thinned`. Существующая учётная запись `prometheus` по-прежнему направляет запросы напрямую в `vminsert` без дополнительного прореживания.
+
+По умолчанию выделенный агент сохраняет имена и метки и отправляет последнюю точку каждого окна. Для максимума по всем входным точкам задайте правило. Для среднего используйте `outputs: [avg]`.
+
+```yaml
+victoriametrics_cluster_vmagent_thinning_enabled: true
+victoriametrics_cluster_password_thinning: "{{ vault_prometheus_thinned_password }}"
+victoriametrics_cluster_vmagent_thinning_rules:
+  - match: cpu_usage_percent
+    interval: 1m
+    outputs: [max]
+    keep_metric_names: true
+```
+
+При использовании правил серии, которым не соответствует ни одно правило, проходят без изменений. Для одной серии в одном тенанте выбирайте один маршрут или различайте исходные и агрегированные данные по имени либо меткам.
+
+Все экземпляры `vmauth` используют `first_available` с одним порядком агентов по имени узла в инвентаре. Текущее окно агрегации хранится в памяти выбранного агента, поэтому переключение при отказе может дать неполное окно. Ограничьте доступ к внутреннему порту агента сетью кластера. Полный запуск роли с `vmagent_thinning_enabled: false` убирает маршрут и сервис, сохраняя его дисковую очередь.
 
 ## Требования
 
@@ -55,8 +88,9 @@
 | `victoriametrics_cluster_packages` | `[victoria-metrics-cluster]` | Пакеты из репозитория RedOS 7 |
 | `victoriametrics_cluster_version` | `1.130.0` | Версия VictoriaMetrics OSS: `1.130.0` или `1.146.0`; выбирается в inventory |
 | `victoriametrics_cluster_manage_package` | `true` | Устанавливать и удалять пакеты |
-| `victoriametrics_cluster_versionlock_enabled` | `true` | Фиксировать установленную версию через yum versionlock |
-| `victoriametrics_cluster_versionlock_package` | `yum-plugin-versionlock` | Плагин, устанавливаемый отдельной задачей при управлении пакетами независимо от `versionlock_enabled` |
+| `victoriametrics_cluster_versionlock_enabled` | `true` | Устанавливать плагин versionlock и фиксировать установленную версию |
+| `victoriametrics_cluster_versionlock_command` | `dnf` или `yum` | Команда выбирается по Ansible-факту `pkg_mgr` |
+| `victoriametrics_cluster_versionlock_package` | `python3-dnf-plugin-versionlock` для DNF, `yum-plugin-versionlock` для YUM | Пакет плагина |
 | `victoriametrics_cluster_user` | `victoriametrics` | Системный пользователь |
 | `victoriametrics_cluster_config_dir` | `/etc/victoriametrics` | Конфигурация |
 | `victoriametrics_cluster_data_dir` | `/srv/victoriametrics` | Данные, кеш и очередь vmagent |
@@ -250,6 +284,7 @@ Keepalived/IPVS может передать HTTPS-запрос любому ра
 victoriametrics_cluster_vmauth_read_users:
   - username: grafana-team
     password: "{{ vault_vm_grafana_team_password }}"
+    allow_metadata: false
     # Вариант HashiCorp Vault:
     # password: "{{ lookup('hashi_vault', victoriametrics_cluster_hashi_vault_path_password + ':grafana-team') }}"
     access:
@@ -274,7 +309,9 @@ victoriametrics_cluster_vmauth_read_users:
 
 Режимы: `all` — полное чтение без include/exclude; `include` — непустой include и необязательный exclude; `exclude` — всё, кроме непустого exclude, без include. Исключения имеют приоритет над всеми разрешениями. Неизвестные поля, пустые условия и неверные типы приводят к ошибке до замены конфига. `victoriametrics_cluster_vmauth_max_policy_branches: 64` ограничивает развёртку AND/OR; противоречие сохраняет пустой результат и не превращается в полный доступ.
 
-Дополнительные пользователи получают только `/api/v1/query`, `/api/v1/query_range`, `/api/v1/series`, `/api/v1/labels`, `/api/v1/label/<label>/values` в настроенном tenant. GUI, диагностика, запись, export и произвольные пути не разрешены. В Grafana укажите **HTTP method: GET**. Для этих аккаунтов роль закрепляет `Content-Type: application/octet-stream`: vmselect игнорирует параметры тела, чтобы фильтры из form POST не могли через OR расширить серверное ограничение. POST поддерживается только с параметрами в URL. Штатные аккаунты сохраняют свою обработку POST.
+По умолчанию дополнительные пользователи получают только `/api/v1/query`, `/api/v1/query_range`, `/api/v1/series`, `/api/v1/labels`, `/api/v1/label/<label>/values` в настроенном tenant. GUI, диагностика, запись, export и произвольные пути не разрешены. В Grafana укажите **HTTP method: GET**. Для этих аккаунтов роль закрепляет `Content-Type: application/octet-stream`: vmselect игнорирует параметры тела, чтобы фильтры из form POST не могли через OR расширить серверное ограничение. POST поддерживается только с параметрами в URL. Штатные аккаунты сохраняют свою обработку POST.
+
+Необязательный логический флаг `allow_metadata` задаётся у пользователя рядом с `access`. По умолчанию он равен `false`. Значение `true` добавляет `/api/v1/metadata` в общий список `src_paths` пользователя. API возвращает доступные в тенанте имена семейств метрик, типы, описания и единицы измерения без применения правил `access`. Фильтры продолжают действовать на запросы рядов и меток. Изменение флага можно применить тегом `vmauth`.
 
 Оба URL-параметра `extra_filters` и `extra_filters[]` закреплены за серверными фильтрами, `merge_query_args: []` запрещает их слияние с клиентскими значениями. `extra_label` не добавляется: в 1.130.0 он пересекается с фильтрами через AND и может только сузить доступ; пустое значение приводит к ошибке API. Нельзя включать `search.ignoreExtraFiltersAtLabelsAPI`. Backend Basic Auth и сетевое ограничение прямого доступа нужны для защиты от обхода vmauth. Ограничения относятся к labels сохранённых рядов; происхождение результатов recording rules не отслеживается.
 
@@ -435,8 +472,8 @@ VM_TEST_VERSION=1.146.0 molecule test -s single_host
 label values, metadata, status/buildinfo и query_exemplars. Последний endpoint
 VictoriaMetrics возвращает как заглушку совместимости. Все пути перечислены явно.
 GUI, export, запись, прочие status API и служебные операции этому аккаунту не разрешены.
-Дополнительные `vmauth_read_users` сохраняют пять API с фильтрацией данных; metadata
-и GUI им не добавляются. Основные запросы Grafana проверяются по API; отдельные
+Дополнительные `vmauth_read_users` получают пять API с фильтрацией данных. Параметр
+`allow_metadata: true` отдельно разрешает метаданные всего настроенного тенанта. Основные запросы Grafana проверяются по API; отдельные
 плагины и дополнительные функции могут требовать самостоятельной проверки.
 
 Для браузерного доступа задайте пароль отдельного аккаунта:

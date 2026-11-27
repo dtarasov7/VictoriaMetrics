@@ -32,3 +32,9 @@
   ansible.builtin.systemd:
     name: vmalert
     state: restarted
+
+- name: victoriametrics_cluster restart vmagent-thinning
+  ansible.builtin.systemd:
+    name: vmagent-thinning
+    state: restarted
+  when: victoriametrics_cluster_vmagent_thinning_enabled | bool

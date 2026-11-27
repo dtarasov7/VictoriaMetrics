@@ -100,6 +100,9 @@ class RealVmauthTest(unittest.TestCase):
             '-notifier.blackhole', '-datasource.tlsInsecureSkipVerify'])
         defaults = yaml.safe_load((ROLE / 'defaults/main.yml').read_text())
         users = [dict(username='example'+str(i+1), password='test-password-123', access=a) for i,a in enumerate(examples())]
+        users.append(dict(username='metadata-reader', password='test-password-123', allow_metadata=True,
+                          access={'mode': 'include', 'include': {'match': 'all', 'rules': [
+                              {'match': 'all', 'jobs': ['node-exporter']}]}}))
         v = dict(defaults, victoriametrics_cluster_version=os.environ.get('VM_TEST_VERSION', '1.130.0'),
             inventory_hostname='node-a', inventory_hostname_short='node-a',
             groups={'victoriametrics_cluster':['node-a']}, hostvars={'node-a':{'ansible_host':'127.0.0.1','victoriametrics_cluster_node_address':'127.0.0.1'}},
@@ -243,6 +246,19 @@ class RealVmauthTest(unittest.TestCase):
             self.assertIn('username="snapshot-reader"', log)
             for key in self.admin_keys.values():
                 self.assertNotIn(key, log)
+
+    def test_metadata_opt_in_preserves_series_filter(self):
+        for username, expected in [('example1', 400), ('metadata-reader', 200)]:
+            for params in [(), [('metric', 'up')]]:
+                code, body = request(self.auth+'/api/v1/metadata', params, username=username)
+                self.assertEqual(code, expected, (username, body))
+        code, body = request(self.auth+'/api/v1/query',
+                             [('query', 'last_over_time({__name__!=""}[1h])')],
+                             username='metadata-reader')
+        self.assertEqual(code, 200, body)
+        result = body['data']['result']
+        self.assertTrue(result)
+        self.assertTrue(all(row['metric'].get('job') == 'node-exporter' for row in result))
 
     def test_read_gui_diagnostics_and_audit(self):
         for username in ['grafana', 'gui']:

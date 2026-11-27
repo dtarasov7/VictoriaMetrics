@@ -1,0 +1,6 @@
+---
+victoriametrics_cluster:
+  hosts:
+    redos7:
+    redos7-02:
+    redos7-03:

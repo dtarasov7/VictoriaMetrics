@@ -1,0 +1,7 @@
+---
+victoriametrics_cluster_version: "1.146.0"
+victoriametrics_cluster_vmauth_access_log_users:
+  - prometheus
+  - prometheus-thinned
+  - prometheus-reader
+victoriametrics_cluster_vmauth_access_log_skip_status_codes: [200, 204]

@@ -1,0 +1,10 @@
+---
+victoriametrics_cluster_vmagent_thinning_rules:
+  - match: '{job="prometheus-self",__name__="process_resident_memory_bytes"}'
+    interval: 1m
+    outputs: [max]
+    keep_metric_names: true
+  - match: '{job="prometheus-self",__name__="go_goroutines"}'
+    interval: 1m
+    outputs: [avg]
+    keep_metric_names: true
